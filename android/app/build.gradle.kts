@@ -91,7 +91,7 @@ androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(syncFrontend, PrepareUiAssets::outputDirectory)
 }
 
-val mihomoAar = layout.projectDirectory.file("libs/libmihomo-android-v0.3.14.aar")
+val mihomoAar = layout.projectDirectory.file("libs/libmihomo-android-v0.3.23.aar")
 val prepareMihomo = tasks.register("prepareMihomo") {
     outputs.file(mihomoAar)
     doLast {
@@ -99,13 +99,13 @@ val prepareMihomo = tasks.register("prepareMihomo") {
         if (!target.exists()) {
             target.parentFile.mkdirs()
             val temporary = File(target.parentFile, target.name + ".tmp")
-            URI("https://github.com/oviron/libmihomo-android/releases/download/v0.3.14/" + target.name).toURL().openConnection().apply {
+            URI("https://github.com/oviron/libmihomo-android/releases/download/v0.3.23/" + target.name).toURL().openConnection().apply {
                 connectTimeout = 30000; readTimeout = 120000
             }.getInputStream().use { input -> temporary.outputStream().use { input.copyTo(it) } }
             temporary.renameTo(target)
         }
         val hash = MessageDigest.getInstance("SHA-256").digest(target.readBytes()).joinToString("") { "%02x".format(it) }
-        check(hash == "7c3a68a4ef9afcb5018e167dc70fba7485652d0a0e29ba006703cf00fed9e230") { "Mihomo AAR checksum mismatch; remove app/libs/${target.name} and retry" }
+        check(hash == "a143c177c5199f601b59a8c5e2dc11072d2d1d53ec1b625f1c43522865ff6294") { "Mihomo AAR checksum mismatch; remove app/libs/${target.name} and retry" }
     }
 }
 dependencies {

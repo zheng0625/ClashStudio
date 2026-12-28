@@ -5,7 +5,7 @@ Android Studio 工程保持在 `android/`，使用其 JBR 25 和项目 Gradle Wr
 
 ## 实现
 
-- 固定 Mihomo v1.19.34，libmihomo-android v0.3.14，JNI bridge ABI 3。
+- 固定 Mihomo v1.19.36，libmihomo-android v0.3.23，JNI bridge ABI 4。
 - `CoreRuntime` 串行管理初始化、配置应用、节点切换、路由模式、停止与测速内核所有权。
 - `ClashVpnService` 管理系统 VPN 授权后的前台服务、TUN fd、通知停止和系统撤销清理。
 - gVisor 用户空间协议栈转发 TCP / UDP；核心出站 socket 由 VpnService.protect 防止回环。
@@ -81,3 +81,22 @@ Android 13+ 可绕过私有 IPv4 局域网；较早系统仍通过规则处理�
 - `assembleDebug`、43 项 JVM 单元测试与 `lintDebug` 通过；lint 为 0 error / 12 warning，警告集合与升级前相同。
 - APK 19,888,049 字节，包内 `libclash.so` 自报 Mihomo v1.19.34，仅含 arm64-v8a 的 `libclash.so` / `libmihomo-jni.so`，内置更新日志包含本条升级记录。
 - 未执行真机 VPN 联网、长期待机、跨网络切换及全部协议兼容性复测；构建与单元测试通过不代表这些验收完成。
+
+## Dual-stack candidate (not the released 1.5.0)
+
+- The Android artifact pins [libmihomo-android v0.3.23](https://github.com/oviron/libmihomo-android/releases/tag/v0.3.23) with its metadata/SHA-256, including Mihomo v1.19.36; native/Kotlin ABI **4** is packaged together. The service checks the new synchronous TUN start result. No direct dependency on the retired ABI 3.
+- Android keeps the local mixed listener on 127.0.0.1. Dual stack uses 198.19.0.2 and fdfe:dcba:9876::2 as virtual DNS servers; the native gVisor listener intercepts both. Fake-IP uses 198.19.0.1/16 and a separate ULA fdfe:dcba:9877::1/64. Off means no IPv6 DNS, pool, address, exclusion or default route. Redir-host remains an actual-address lookup. DNS privacy and explicit DIRECT/proxy rules are not overridden.
+- The core by default emits an empty AAAA reply in fake-ip mode if no v6 pool is configured. Its parallel A/AAAA lookup also uses a default 100 ms extra wait after A finishes. On cold links with no A and a delayed AAAA this can lose the only usable response. Android sets the default wait to 1000 ms; imported explicit waits, proxy IP-family restrictions and DNS policies are preserved. This is a trade-off (a slow AAAA can delay an A-only answer); not a guarantee for arbitrarily slow/broken DNS.
+- An upstream-change callback asks the core to refresh resolver connections/in-flight work when physical network/link/DNS changes, without restarting the VPN, choosing a new DNS server or sending traffic outside it.
+
+### Reproduce and interpret verification
+
+Run `python scripts/test-mihomo-dualstack.py PATH_TO_MIHOMO` with the pinned compatible Windows/Linux core. All traffic stays in loopback: local UDP DNS (AAAA intentionally delayed 250 ms), IPv4/IPv6 TCP origins, real DNS over UDP/TCP and an optional loopback SOCKS5 upstream. The four configurations cross fake-ip/redir-host with DIRECT/SOCKS; the origins have A only, AAAA only, or both. The fixture temporarily permits the core to enable IPv6 on a loopback-only host; that override is never enabled in the app.
+
+On Linux with /dev/net/tun, run `sudo unshare --net -- python3 scripts/test-mihomo-dualstack-tun.py PATH_TO_MIHOMO`. In this disposable namespace the real gVisor receives IPv4 or IPv6 packets at fake addresses, resolves their names and reaches the actual TCP/UDP origin. Separate IPv4/IPv6 virtual DNS endpoints are used. This exercises IPv4 ingress to an IPv6-only service even when the client has no usable IPv6 route. It does **not** simulate Android carrier tethering or prove the user's active outbound profile permits this traffic.
+
+Candidate verification: Android debug/unsigned release build, 44 JVM tests, lint debug (0 errors); Windows/Linux compatible binaries self-report v1.19.36. The socket matrix passed 44 checks per platform; a Linux gVisor TUN passed a further 18 checks. No production APK, physical phone, user settings or traffic were modified. The acceptance APK is signed with a debug identity and has a distinct package name. The formal release is unchanged.
+
+### Pending device acceptance
+
+Start the acceptance package with a copy of the same profile on a non-critical connection. Compare the same mobile network and same destination before/after; compare IPv4-only, AAAA-only and dual-stack names to forced address probes. Check Wi-Fi/cellular switch and cold-start after reconnect. An HTTP 401 from an authenticated service counts as network connectivity; no credentials or inference call are needed. Check a hotspot client separately. Real downstream IPv6 requires the ROM to advertise an IPv6 prefix/default route to clients and the carrier/upstream to support it; app-layer VPN dual stack cannot promise this. The validation build has not replaced the user's hotspot or run on PJE110.

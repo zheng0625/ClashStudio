@@ -60,14 +60,8 @@ final class CoreRuntime {
         try { core.assertReady(); } catch (Throwable error) { throw new ProfileStore.Failure(503, "ARM64 内核加载失败，请重新安装完整 APK"); }
         loaded = true;
         action("setLogcatLevel", "warning");
-        // The bridge reports TUN creation failures through the log event channel.
-        core.setEventListener((InvokeInterface) raw -> {
-            if (raw != null && raw.contains("TUN start failed")) {
-                lastError = "VPN 数据接口创建失败，请停止后重试";
-                lifecycle.execute(() -> { try { shutdown(service); } catch (Exception ignored) { } });
-            }
-        });
-        action("startLog", "");
+        // ABI 4 reports TUN startup failure synchronously to establishTunnel.
+        // Do not tear down a newer session because of a stale log event.
     }
     private void checkActivation() throws Exception {
         Pending request = activation.get();
@@ -75,6 +69,23 @@ final class CoreRuntime {
             request.operation.check();
             if (currentApply != request) throw new ProfileStore.Failure(409, "生命周期操作已被替换");
         }
+    }
+    private final AtomicBoolean networkRefreshQueued = new AtomicBoolean();
+    void upstreamChanged(ClashVpnService owner) {
+        if (service != owner || !loaded || !networkRefreshQueued.compareAndSet(false, true)) return;
+        try {
+            lifecycle.execute(() -> {
+                try {
+                    if (service == owner && active != null) {
+                        // The bridge resets DNS transports/in-flight lookups, not user proxy connections.
+                        action("resetConnections", "");
+                        egressVersion.incrementAndGet();
+                    }
+                } catch (Exception ignored) {
+                    // A concurrent stop/apply wins. Never restart the VPN on a transient callback.
+                } finally { networkRefreshQueued.set(false); }
+            });
+        } catch (RejectedExecutionException busy) { networkRefreshQueued.set(false); }
     }
     void cancelStart() {
         startEpoch.incrementAndGet();

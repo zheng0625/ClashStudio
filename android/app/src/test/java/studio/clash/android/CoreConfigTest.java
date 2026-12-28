@@ -5,6 +5,28 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class CoreConfigTest {
+    @Test public void vpnAndCoreUseSameDualStackPolicy() throws Exception {
+        for (boolean ipv6 : new boolean[]{true, false}) {
+            for (String mode : new String[]{"fake-ip", "redir-host"}) {
+                for (boolean privateDns : new boolean[]{true, false}) {
+                    JSONObject source = new JSONObject().put("dns", new JSONObject().put("enhanced-mode", mode)
+                        .put("fake-ip-range6", "fd00::/64").put("ipv6-timeout", 1700));
+                    JSONObject settings = ProfileStore.defaults().put("ipv6", ipv6).put("dns_leak_prevention", privateDns);
+                    JSONObject config = CoreConfig.prepare(source, settings, 17890), dns = config.getJSONObject("dns");
+                    assertEquals(ipv6, config.getBoolean("ipv6")); assertEquals(ipv6, dns.getBoolean("ipv6"));
+                    assertEquals(ipv6 && "fake-ip".equals(mode), dns.has("fake-ip-range6"));
+                    if (dns.has("fake-ip-range6")) assertEquals(TunnelPlan.FAKE6, dns.getString("fake-ip-range6"));
+                    assertEquals(1700, dns.getInt("ipv6-timeout"));
+                    assertEquals(ipv6, TunnelPlan.addresses(ipv6).contains(TunnelPlan.V6));
+                    assertEquals(ipv6, TunnelPlan.dns(ipv6).contains(TunnelPlan.DNS6));
+                    assertTrue(TunnelPlan.dns(ipv6).contains(TunnelPlan.DNS4));
+                    assertEquals("", dns.getString("listen"));
+                }
+            }
+        }
+        assertEquals(1000, CoreConfig.prepare(new JSONObject(), ProfileStore.defaults(), 17890)
+            .getJSONObject("dns").getInt("ipv6-timeout"));
+    }
     @Test public void probeCacheTracksEffectiveDnsSettings() throws Exception {
         JSONObject source = new JSONObject("{\"proxies\":[],\"proxy-groups\":[],\"dns\":{\"nameserver\":[\"system\"]}}");
         JSONObject settings = ProfileStore.defaults();

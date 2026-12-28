@@ -18,7 +18,7 @@ final class CoreConfig {
         JSONObject dns = config.optJSONObject("dns"); if (dns == null) dns = new JSONObject();
         dns.put("enable", true).put("listen", "").put("ipv6", settings.optBoolean("ipv6", true));
         if (!dns.has("enhanced-mode")) dns.put("enhanced-mode", "fake-ip");
-        dns.put("fake-ip-range", "198.19.0.1/16");
+        dns.put("fake-ip-range", TunnelPlan.FAKE4);
         if (!dns.has("nameserver")) dns.put("nameserver", new JSONArray().put("https://223.5.5.5/dns-query").put("https://1.1.1.1/dns-query"));
         if (!dns.has("default-nameserver")) dns.put("default-nameserver", new JSONArray().put("223.5.5.5").put("1.1.1.1"));
         JSONObject override = settings.optJSONObject("dns_override");
@@ -27,6 +27,13 @@ final class CoreConfig {
             String[][] fields = {{"nameserver","nameserver"},{"fallback","fallback"},{"bootstrap","default-nameserver"},{"proxy_nameserver","proxy-server-nameserver"},{"fake_ip_filter","fake-ip-filter"}};
             for (String[] pair : fields) dns.put(pair[1], override.getJSONArray(pair[0]));
         }
+        boolean dualStack = settings.optBoolean("ipv6", true);
+        // With no v6 pool Mihomo intentionally returns NODATA for AAAA in fake-ip mode.
+        if (dualStack && "fake-ip".equals(dns.optString("enhanced-mode"))) dns.put("fake-ip-range6", TunnelPlan.FAKE6);
+        else dns.remove("fake-ip-range6");
+        // On a cold mobile resolver, a quick empty A may beat the only usable AAAA
+        // by more than the core default (100ms). Preserve explicit profile policy.
+        if (dualStack && !dns.has("ipv6-timeout")) dns.put("ipv6-timeout", 1000);
         if (settings.optBoolean("dns_leak_prevention", false)) {
             protectDns(config, dns);
         }

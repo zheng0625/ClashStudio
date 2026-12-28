@@ -4,6 +4,10 @@
 
 ## 未发布
 
+- Android 候选：Mihomo v1.19.36 / libmihomo-android v0.3.23（ABI 4）；原生 TUN 启动错误不再显示为连接成功。
+- Android 双栈：同时配置 IPv4 / IPv6 虚拟 DNS 与 TCP/UDP 53 拦截；Fake-IP 模式提供独立的 IPv6 地址池，移动网络上适当延长等待 AAAA 的窗口。IPv6 关闭时仍保持 IPv4-only，不开放局域网代理端口。热点原生 IPv6 前缀仍依赖系统。上游网络或地址变化时，被动刷新 DNS 连接，不替换订阅 DNS，不重启 VPN。
+- 桌面候选的 Windows/Linux amd64 compatible 内核同步锁定 v1.19.36，核对官方发布包 SHA-256；未改动已发布的 1.5。
+
 ## [1.5] — 2026-12-03
 
 - Tauri 桌面版与 Android 正式版统一为程序版本 1.5.0，Android versionCode 10。

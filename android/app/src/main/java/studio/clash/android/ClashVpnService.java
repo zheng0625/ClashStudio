@@ -14,6 +14,46 @@ public class ClashVpnService extends VpnService {
     private static final int NOTIFICATION = 27;
     private android.graphics.Bitmap notificationIcon;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private ConnectivityManager.NetworkCallback upstreamObserver;
+    private final Runnable refreshResolver = () -> CoreRuntime.INSTANCE.upstreamChanged(this);
+    private void queueResolverRefresh() {
+        handler.removeCallbacks(refreshResolver);
+        handler.postDelayed(refreshResolver, 250);
+    }
+    // Passive: do not request a new radio, bind the process, replace profile DNS, or observe our own VPN.
+    private void observeUplinks() {
+        if (upstreamObserver != null) return;
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        if (cm == null) return;
+        NetworkRequest networks = new NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build();
+        ConnectivityManager.NetworkCallback observer = new ConnectivityManager.NetworkCallback() {
+            private final java.util.Map<Network,String> seen = new java.util.HashMap<>();
+            @Override public void onLinkPropertiesChanged(Network n, LinkProperties p) {
+                String path = p.getInterfaceName() + ":" + p.getLinkAddresses() + ":" + p.getRoutes() + ":" + p.getDnsServers();
+                if (!path.equals(seen.put(n, path))) queueResolverRefresh();
+            }
+            @Override public void onLost(Network n) {
+                if (seen.remove(n) != null) queueResolverRefresh();
+            }
+        };
+        try {
+            if (Build.VERSION.SDK_INT >= 31) cm.registerBestMatchingNetworkCallback(networks, observer, handler);
+            else cm.registerNetworkCallback(networks, observer, handler);
+            upstreamObserver = observer;
+        } catch (RuntimeException unavailable) {
+            // Android OEMs can limit passive callbacks. A VPN can still start without this optimization.
+            android.util.Log.w("ClashStudioCore", "Underlying network callbacks unavailable");
+        }
+    }
+    private void stopObservingUplinks() {
+        if (upstreamObserver != null) {
+            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+            if (cm != null) cm.unregisterNetworkCallback(upstreamObserver);
+            upstreamObserver = null;
+        }
+        handler.removeCallbacks(refreshResolver);
+    }
     private long tickUp, tickDown, tickAt;
     private final Runnable ticker = new Runnable() { @Override public void run() {
         // One hertz status-bar update: live rates plus session totals, sampled from the core counters.
@@ -40,6 +80,7 @@ public class ClashVpnService extends VpnService {
         getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, "VPN 连接", NotificationManager.IMPORTANCE_LOW));
     }
     @Override public int onStartCommand(Intent intent, int flags, int id) {
+        observeUplinks();
         if (intent != null && "stop".equals(intent.getAction())) { CoreRuntime.INSTANCE.revoked(this); return START_NOT_STICKY; }
         startForeground(NOTIFICATION, notification("正在启动 VPN…"));
         CoreRuntime.INSTANCE.accept(this, intent == null ? null : intent.getStringExtra("request"));
@@ -58,9 +99,9 @@ public class ClashVpnService extends VpnService {
     void establishTunnel(Clash core, boolean ipv6, CancellationCheck cancellation) throws Exception {
         cancellation.check();
         Builder builder = new Builder().setSession("Clash Studio").setMtu(1500).setBlocking(false)
-            .addAddress("198.19.0.1", 30).addRoute("0.0.0.0", 0).addDnsServer("198.19.0.2");
+            .addAddress(TunnelPlan.V4, 30).addRoute("0.0.0.0", 0).addDnsServer(TunnelPlan.DNS4);
         if (Build.VERSION.SDK_INT >= 29) builder.setMetered(false);
-        if (ipv6) builder.addAddress("fdfe:dcba:9876::1", 126).addRoute("::", 0);
+        if (ipv6) builder.addAddress(TunnelPlan.V6, 126).addRoute("::", 0).addDnsServer(TunnelPlan.DNS6);
         // Keep local network devices and wireless debugging reachable on Android 13+.
         if (Build.VERSION.SDK_INT >= 33) for (String route : new String[]{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fe80::/10"}) {
             if (!ipv6 && route.contains(":")) continue; // Adding an IPv6 exclusion would enable IPv6 bypass.
@@ -71,7 +112,7 @@ public class ClashVpnService extends VpnService {
         ParcelFileDescriptor descriptor = builder.establish();
         if (descriptor == null) throw new IOException("VPN permission revoked");
         try { cancellation.check(); } catch (Exception error) { descriptor.close(); throw error; }
-        core.startTUN(descriptor.detachFd(), new TunInterface() {
+        String startError = core.startTUN(descriptor.detachFd(), new TunInterface() {
             @Override public void protect(int fd) { ClashVpnService.this.protect(fd); }
             // The bridge cannot read /proc on Android 10+, so uid arrives as -1; the public
             // socket-owner lookup plus PackageManager gives per-connection app labels.
@@ -122,9 +163,10 @@ public class ClashVpnService extends VpnService {
                     return new java.net.InetSocketAddress(java.net.InetAddress.getByName(host), Integer.parseInt(value.substring(port + 1)));
                 } catch (Exception error) { return null; }
             }
-        }, "ClashStudio", "gvisor", ipv6 ? "198.19.0.1/30,fdfe:dcba:9876::1/126" : "198.19.0.1/30", "198.19.0.2", 1500);
+        }, "ClashStudio", "gvisor", TunnelPlan.addresses(ipv6), TunnelPlan.dns(ipv6), 1500);
+        if (startError != null) throw new IOException("Native TUN start failed: " + startError);
     }
     void finishService() { handler.removeCallbacks(ticker); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); }
     @Override public void onRevoke() { CoreRuntime.INSTANCE.revoked(this); super.onRevoke(); }
-    @Override public void onDestroy() { handler.removeCallbacks(ticker); CoreRuntime.INSTANCE.revoked(this); super.onDestroy(); }
+    @Override public void onDestroy() { stopObservingUplinks(); handler.removeCallbacks(ticker); CoreRuntime.INSTANCE.revoked(this); super.onDestroy(); }
 }
