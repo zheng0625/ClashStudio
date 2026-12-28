@@ -52,7 +52,27 @@ final class CoreRuntime {
         final AtomicBoolean accepted = new AtomicBoolean();
         Pending(JSONObject body) { this.body = body; }
     }
-    void attach(Context context) { this.context = context.getApplicationContext(); }
+    private volatile PhysicalDns physicalDns;
+    synchronized void attach(Context context) {
+        this.context = context.getApplicationContext();
+        if (physicalDns == null) physicalDns = new PhysicalDns(this.context);
+    }
+    void observedUplink(android.net.Network n) { if (physicalDns != null) physicalDns.observe(n); }
+    void lostUplink(android.net.Network n) { if (physicalDns != null) physicalDns.lost(n); }
+    private boolean systemDnsEnabled;
+    private void configureSystemDns(JSONObject config, JSONObject settings) throws Exception {
+        systemDnsEnabled = !settings.optBoolean("dns_leak_prevention", false)
+            && CoreConfig.usesSystemDns(config.optJSONObject("dns"));
+        syncSystemDns();
+    }
+    private void syncSystemDns() throws Exception {
+        if (!systemDnsEnabled && physicalDns != null) physicalDns.disable();
+        String endpoint = !systemDnsEnabled || physicalDns == null ? "" : physicalDns.endpoint();
+        // Native Android's system resolver is initially empty; updateDNS populates
+        // it and clears cached lookups. On modern Android the private loopback
+        // endpoint resolves each request on the currently selected physical network.
+        core.updateDNS(endpoint);
+    }
     boolean available() { return context != null && Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a"); }
     private void load() throws Exception {
         if (loaded) return;
@@ -78,6 +98,7 @@ final class CoreRuntime {
                 try {
                     if (service == owner && active != null) {
                         // The bridge resets DNS transports/in-flight lookups, not user proxy connections.
+                        syncSystemDns();
                         action("resetConnections", "");
                         egressVersion.incrementAndGet();
                     }
@@ -183,6 +204,7 @@ final class CoreRuntime {
         service = owner; phase = "starting"; lastError = "";
         abandonProbe();
         load();
+        configureSystemDns(config, settings);
         try (java.net.ServerSocket reservation = new java.net.ServerSocket()) {
             reservation.bind(new java.net.InetSocketAddress("127.0.0.1", port));
         } catch (IOException error) { throw new ProfileStore.Failure(409, "代理端口已被占用，请更换端口"); }
@@ -240,7 +262,7 @@ final class CoreRuntime {
                 closeNativeListeners();
             }
         } finally {
-            abandonProbe(); active = null; phase = "stopped"; egressVersion.incrementAndGet(); connectionAt = 0;
+            abandonProbe(); systemDnsEnabled=false; if (physicalDns != null) physicalDns.disable(); active = null; phase = "stopped"; egressVersion.incrementAndGet(); connectionAt = 0;
             ClashVpnService previous = service; service = null;
             if (owner != null) owner.finishService();
             if (previous != null && previous != owner) previous.finishService();
@@ -402,6 +424,7 @@ final class CoreRuntime {
         if (!probeKey.isEmpty() && probeKey.equals(key)) { touchProbe(); return; }
         abandonProbe();
         load();
+        configureSystemDns(probe, settings);
         int port;
         try (java.net.ServerSocket socket = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))) { port = socket.getLocalPort(); }
         probe.put("mixed-port", port);

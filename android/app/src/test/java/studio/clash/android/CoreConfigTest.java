@@ -5,6 +5,16 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class CoreConfigTest {
+    @Test public void systemPolicyIsPreservedAndRemovedOnlyForExplicitPrivacyMode() throws Exception {
+        JSONObject source=new JSONObject().put("dns",new JSONObject().put("nameserver-policy",
+            new JSONObject().put("+.fixture.test",new JSONArray().put("system"))));
+        JSONObject normal=CoreConfig.prepare(source,ProfileStore.defaults(),17890);
+        assertTrue(CoreConfig.usesSystemDns(normal.getJSONObject("dns")));
+        assertEquals("system",normal.getJSONObject("dns").getJSONObject("nameserver-policy").getJSONArray("+.fixture.test").getString(0));
+        JSONObject privacy=CoreConfig.prepare(source,ProfileStore.defaults().put("dns_leak_prevention",true),17890);
+        assertFalse(CoreConfig.usesSystemDns(privacy.getJSONObject("dns")));
+        assertFalse(privacy.getJSONObject("dns").has("nameserver-policy"));
+    }
     @Test public void vpnAndCoreUseSameDualStackPolicy() throws Exception {
         for (boolean ipv6 : new boolean[]{true, false}) {
             for (String mode : new String[]{"fake-ip", "redir-host"}) {

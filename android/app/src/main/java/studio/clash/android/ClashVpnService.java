@@ -31,9 +31,11 @@ public class ClashVpnService extends VpnService {
             private final java.util.Map<Network,String> seen = new java.util.HashMap<>();
             @Override public void onLinkPropertiesChanged(Network n, LinkProperties p) {
                 String path = p.getInterfaceName() + ":" + p.getLinkAddresses() + ":" + p.getRoutes() + ":" + p.getDnsServers();
+                CoreRuntime.INSTANCE.observedUplink(n);
                 if (!path.equals(seen.put(n, path))) queueResolverRefresh();
             }
             @Override public void onLost(Network n) {
+                CoreRuntime.INSTANCE.lostUplink(n);
                 if (seen.remove(n) != null) queueResolverRefresh();
             }
         };

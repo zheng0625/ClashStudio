@@ -49,6 +49,20 @@ final class CoreConfig {
         }
         return config;
     }
+    static boolean usesSystemDns(Object value) throws JSONException {
+        if (value instanceof String) {
+            String v=((String)value).trim().toLowerCase(Locale.ROOT);
+            return v.equals("system") || v.startsWith("system://");
+        }
+        if (value instanceof JSONObject) {
+            JSONObject object=(JSONObject)value;
+            for (String k:ConfigEngine.keys(object)) if (usesSystemDns(object.get(k))) return true;
+        } else if (value instanceof JSONArray) {
+            JSONArray array=(JSONArray)value;
+            for (int i=0;i<array.length();i++) if (usesSystemDns(array.get(i))) return true;
+        }
+        return false;
+    }
     private static void protectDns(JSONObject config, JSONObject dns) throws Exception {
         JSONArray groups = config.optJSONArray("proxy-groups");
         if (groups == null) groups = new JSONArray();

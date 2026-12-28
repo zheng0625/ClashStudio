@@ -4,6 +4,8 @@
 
 ## 未发布
 
+- 修复 Android 的 Mihomo system DNS 未注册：在启动、探测及网络变化时传入系统解析入口。Android 10+ 通过仅回环 DNS 转发器与非 VPN 物理 Network 上的系统解析器交互（保留 CNAME 与 Private DNS）；旧系统使用实际上游 DNS，避免把 VPN 虚拟 DNS 递归注入。保留订阅规则与 DNS 策略。
+
 - Android 候选：Mihomo v1.19.36 / libmihomo-android v0.3.23（ABI 4）；原生 TUN 启动错误不再显示为连接成功。
 - Android 双栈：同时配置 IPv4 / IPv6 虚拟 DNS 与 TCP/UDP 53 拦截；Fake-IP 模式提供独立的 IPv6 地址池，移动网络上适当延长等待 AAAA 的窗口。IPv6 关闭时仍保持 IPv4-only，不开放局域网代理端口。热点原生 IPv6 前缀仍依赖系统。上游网络或地址变化时，被动刷新 DNS 连接，不替换订阅 DNS，不重启 VPN。
 - 桌面候选的 Windows/Linux amd64 compatible 内核同步锁定 v1.19.36，核对官方发布包 SHA-256；未改动已发布的 1.5。
