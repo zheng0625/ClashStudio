@@ -242,6 +242,13 @@ impl Runtime {
     pub fn mode(&self) -> String {
         self.state.lock().unwrap().mode.clone()
     }
+    pub fn tun_interface_families() -> Value {
+        let networks = sysinfo::Networks::new_with_refreshed_list();
+        let Some((_, network)) = networks.iter().find(|(name, _)| name.as_str() == "ClashStudio") else {
+            return json!({"present":false,"ipv4":false,"ipv6":false});
+        };
+        json!({"present":true,"ipv4":network.ip_networks().iter().any(|n| n.addr.is_ipv4()),"ipv6":network.ip_networks().iter().any(|n| matches!(n.addr, std::net::IpAddr::V6(ip) if !ip.is_unicast_link_local()))})
+    }
     pub fn status(&self) -> Value {
         let proxy = {
             let cache = self.proxy_cache.lock().unwrap();

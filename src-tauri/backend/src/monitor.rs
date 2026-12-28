@@ -184,7 +184,7 @@ impl Network {
                 .no_proxy()
                 .timeout(Duration::from_secs(8))
                 .connect_timeout(Duration::from_secs(4))
-                .user_agent("ClashStudio/1.4.0");
+                .user_agent(format!("ClashStudio/{}", crate::application_version()));
             if proxy {
                 builder = builder.proxy(
                     reqwest::Proxy::http(format!("http://127.0.0.1:{}", active["mixed_port"]))
@@ -360,11 +360,12 @@ impl Probe {
         let preferences = self.main.settings();
         *core.preferences.lock().unwrap() = Settings {
             ipv6: preferences.ipv6,
+            ipv6_auto: preferences.ipv6_auto,
             dns_override: preferences.dns_override,
             ..Settings::default()
         };
         let mut selected = json!({"rules":["MATCH,DIRECT"]});
-        for key in ["proxies", "proxy-groups", "proxy-providers"] {
+        for key in ["proxies", "proxy-groups", "proxy-providers", "ipv6"] {
             if let Some(value) = config.get(key) {
                 selected[key] = value.clone();
             }
@@ -375,6 +376,7 @@ impl Probe {
             "default-nameserver",
             "proxy-server-nameserver",
             "direct-nameserver",
+            "ipv6",
         ] {
             if let Some(value) = config["dns"].get(key) {
                 dns[key] = value.clone();
@@ -519,12 +521,16 @@ impl Probe {
 pub fn lan_addresses() -> Vec<String> {
     let mut addresses = Vec::new();
     let system = sysinfo::Networks::new_with_refreshed_list();
-    for (_, network) in &system {
+    for (name, network) in &system {
+        if name == "ClashStudio" { continue; }
         for ip in network.ip_networks() {
-            if let std::net::IpAddr::V4(ip) = ip.addr {
-                if ip.is_private() {
-                    addresses.push(ip.to_string());
-                }
+            match ip.addr {
+                std::net::IpAddr::V4(ip) if ip.is_private() => addresses.push(ip.to_string()),
+                std::net::IpAddr::V6(ip) if !ip.is_loopback() && !ip.is_unspecified()
+                    && !ip.is_unicast_link_local() && !ip.is_multicast()
+                    && ip.to_ipv4_mapped().is_none() =>
+                    addresses.push(ip.to_string()),
+                _ => {}
             }
         }
     }
@@ -533,6 +539,26 @@ pub fn lan_addresses() -> Vec<String> {
     addresses
 }
 
+pub fn lan_peer_allowed(peer: std::net::IpAddr) -> bool {
+    match peer {
+        std::net::IpAddr::V4(ip) => ip.is_private() || ip.is_loopback(),
+        std::net::IpAddr::V6(ip) => {
+            if let Some(v4) = ip.to_ipv4_mapped() {
+                return v4.is_private() || v4.is_loopback();
+            }
+            if ip.is_loopback() { return true; }
+            if ip.is_multicast() || ip.is_unspecified() { return false; }
+            let system = sysinfo::Networks::new_with_refreshed_list();
+            system.iter().filter(|(name, _)| name.as_str() != "ClashStudio").any(|(_, network)| {
+                network.ip_networks().iter().any(|addr| {
+                    let std::net::IpAddr::V6(local) = addr.addr else { return false; };
+                    !local.is_loopback() && (64..=128).contains(&addr.prefix)
+                        && ipnet::Ipv6Net::new(local, addr.prefix).is_ok_and(|prefix| prefix.contains(&ip))
+                })
+            })
+        }
+    }
+}
 pub fn network_addresses() -> Vec<String> {
     let mut addresses = Vec::new();
     let networks = sysinfo::Networks::new_with_refreshed_list();
@@ -554,4 +580,31 @@ pub fn network_addresses() -> Vec<String> {
     addresses.sort();
     addresses.dedup();
     addresses
+}
+
+/// Read-only observation on explicit diagnostics request, never on the status polling path.
+pub fn route_diagnostics() -> Value {
+    #[cfg(windows)]
+    {
+        let script = r#"$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $routes=@(Get-NetRoute | Where-Object {$_.DestinationPrefix -in '0.0.0.0/0','::/0','0.0.0.0/1','128.0.0.0/1','::/1','8000::/1' -or $_.InterfaceAlias -eq 'ClashStudio'} | Select-Object InterfaceAlias,AddressFamily,DestinationPrefix,RouteMetric); $dns=@(Get-DnsClientServerAddress | Select-Object InterfaceAlias,AddressFamily,ServerAddresses); @{routes=$routes;dns=$dns} | ConvertTo-Json -Compress -Depth 5"#;
+        let result = util::output(util::command("powershell.exe").args(["-NoProfile","-NonInteractive","-Command",script]),Duration::from_secs(5));
+        if let Ok(output) = result {
+            if output.status.success() {
+                if let Ok(value) = serde_json::from_slice::<Value>(&output.stdout) {
+                    return json!({"status":"observed","routes":value["routes"],"dns":value["dns"]});
+                }
+            }
+        }
+        return json!({"status":"unknown"});
+    }
+    #[cfg(not(windows))]
+    {
+        let v4 = std::fs::read_to_string("/proc/net/route").ok();
+        let v6 = std::fs::read_to_string("/proc/net/ipv6_route").ok();
+        let dns = std::fs::read_to_string("/etc/resolv.conf").ok();
+        json!({"status":if v4.is_some()||v6.is_some(){"observed"}else{"unknown"},
+            "routes_v4":v4.map(|text|text.lines().filter(|line|line.contains("00000000")||line.contains("ClashStudio")).collect::<Vec<_>>().join("\n")),
+            "routes_v6":v6.map(|text|text.lines().filter(|line|line.starts_with("00000000000000000000000000000000 00")||line.contains("ClashStudio")).collect::<Vec<_>>().join("\n")),
+            "resolver":dns.map(|text|text.lines().filter(|line|line.starts_with("nameserver ")).collect::<Vec<_>>().join("\n"))})
+    }
 }

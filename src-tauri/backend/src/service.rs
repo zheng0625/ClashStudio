@@ -780,10 +780,10 @@ impl Service {
         }
         let value = match (method, parts.as_slice()) {
             ("GET", ["api", "health"]) => {
-                json!({"app":"clash-studio","status":"ok","version":"1.4.0","mode":"local","pid":std::process::id(),"instance":self.instance(),"data_dir":self.data,"backend":"rust"})
+                json!({"app":"clash-studio","status":"ok","version":crate::application_version(),"mode":"local","pid":std::process::id(),"instance":self.instance(),"data_dir":self.data,"backend":"rust"})
             }
             ("GET", ["api", "client", "info"]) => {
-                json!({"app":"clash-studio","version":"1.4.0","platform":platform::info()["id"],"desktop":self.parent!=0,"platform_info":platform::info(),"paths":self.paths(),"instance":self.instance(),"backend":"rust"})
+                json!({"app":"clash-studio","version":crate::application_version(),"platform":platform::info()["id"],"desktop":self.parent!=0,"platform_info":platform::info(),"paths":self.paths(),"instance":self.instance(),"backend":"rust"})
             }
             ("GET", ["api", "client", "platform"]) => {
                 let mut value = platform::info();
@@ -1219,6 +1219,16 @@ impl Service {
                 }
                 state.clone()
             }
+            ("GET", ["api", "client", "network", "dual-stack"]) => {
+                let active = self.runtime.active();
+                let dns = if active.is_null() { Value::Null } else {
+                    self.runtime.current_inputs().0["config"]["dns"].clone()
+                };
+                json!({"tun_interface":Runtime::tun_interface_families(),"network":monitor::route_diagnostics(),
+                    "active":!active.is_null(),"ipv6_auto":self.runtime.settings().ipv6_auto,
+                    "ipv6_preference":self.runtime.settings().ipv6,
+                    "subscription_dns_ipv6":dns["ipv6"],"direct_reachability":"untested","proxy_reachability":"untested"})
+            }
             ("GET", ["api", "client", "diagnostics"]) => {
                 let jobs = self.jobs.lock().unwrap();
                 let metrics = self.metrics.lock().unwrap();
@@ -1240,7 +1250,7 @@ impl Service {
                         )
                     })
                     .collect::<serde_json::Map<_, _>>();
-                json!({"schema_version":1,"sampled_at":util::now(),"operation":self.runtime.status()["operation"],"composition_cache":{"entries":0,"bytes":0},"operations":{"queued":jobs.iter().filter(|v|v["phase"]=="queued").count(),"running":jobs.iter().filter(|v|v["phase"]=="running").count(),"retained":jobs.len(),"queue_wait_ms":{"p50":null,"p95":null}},"request_ms":latency})
+                json!({"schema_version":1,"sampled_at":util::now(),"operation":self.runtime.status()["operation"],"tun_interface":Runtime::tun_interface_families(),"composition_cache":{"entries":0,"bytes":0},"operations":{"queued":jobs.iter().filter(|v|v["phase"]=="queued").count(),"running":jobs.iter().filter(|v|v["phase"]=="running").count(),"retained":jobs.len(),"queue_wait_ms":{"p50":null,"p95":null}},"request_ms":latency})
             }
             ("GET", ["api", "network"]) => self.network_status(),
             ("PUT", ["api", "network"]) => self.update_network(&body)?,
@@ -1442,7 +1452,7 @@ impl Service {
             .stop
             .as_ref()
             .is_some_and(|s| !s.load(Ordering::SeqCst));
-        json!({"enabled":state.config["enabled"],"port":state.config["port"],"selected_host":selected,"addresses":addresses.iter().enumerate().map(|(i,a)|json!({"address":a,"preferred":i==0})).collect::<Vec<_>>(),"running":running,"base_url":if running&&!selected.is_empty(){format!("http://{selected}:{}",state.config["port"])}else{String::new()},"error":state.error})
+        json!({"enabled":state.config["enabled"],"port":state.config["port"],"selected_host":selected,"addresses":addresses.iter().enumerate().map(|(i,a)|json!({"address":a,"preferred":i==0})).collect::<Vec<_>>(),"running":running,"base_url":if running&&!selected.is_empty(){format!("http://{}:{}", if selected.contains(':') { format!("[{selected}]") } else { selected.clone() },state.config["port"])}else{String::new()},"error":state.error})
     }
     fn update_network(self: &Arc<Self>, body: &Value) -> Result<Value> {
         let b = Body(body);
@@ -1487,6 +1497,15 @@ impl Service {
             .map_err(|_| Error::new(409, "局域网端口无法监听，请检查占用或选择其他端口"))?;
         let server = tiny_http::Server::from_listener(listener, None)
             .map_err(|_| Error::new(503, "局域网服务启动失败"))?;
+        // Separate v6-only socket prevents v4/v6 port collisions on Linux and Windows.
+        let v6_server = (|| -> std::io::Result<tiny_http::Server> {
+            let socket = socket2::Socket::new(socket2::Domain::IPV6, socket2::Type::STREAM, Some(socket2::Protocol::TCP))?;
+            socket.set_only_v6(true)?;
+            socket.bind(&std::net::SocketAddr::from((std::net::Ipv6Addr::UNSPECIFIED, port)).into())?;
+            socket.listen(128)?;
+            tiny_http::Server::from_listener(std::net::TcpListener::from(socket), None)
+                .map_err(|error| std::io::Error::other(error.to_string()))
+        })().ok();
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let weak = Arc::downgrade(self);
@@ -1498,16 +1517,20 @@ impl Service {
                 if service.closing.load(Ordering::SeqCst) {
                     break;
                 }
-                if let Ok(Some(request)) = server.recv_timeout(Duration::from_millis(100)) {
+                let request = server.recv_timeout(Duration::from_millis(40)).ok().flatten()
+                    .or_else(|| v6_server.as_ref().and_then(|server| server.recv_timeout(Duration::from_millis(40)).ok().flatten()));
+                if let Some(request) = request {
                     let result = (|| {
                         let peer = request.remote_addr().map(|a| a.ip());
-                        let allowed = matches!(peer,Some(std::net::IpAddr::V4(ip))if ip.is_private()||ip.is_loopback());
+                        let allowed = peer.is_some_and(monitor::lan_peer_allowed);
                         if !allowed {
                             return Err(Error::new(403, "仅允许局域网设备访问"));
                         }
                         let host = header(&request, "Host").unwrap_or_default();
-                        let host = host.split(':').next().unwrap_or("");
-                        if !["127.0.0.1", "localhost"].contains(&host)
+                        let host = if host.starts_with('[') {
+                            host.strip_prefix('[').and_then(|h| h.split_once(']')).map(|(h, _)| h).unwrap_or("")
+                        } else { host.split(':').next().unwrap_or("") };
+                        if !["127.0.0.1", "::1", "localhost"].contains(&host)
                             && !monitor::lan_addresses().iter().any(|a| a == host)
                         {
                             return Err(Error::new(400, "无效的局域网服务地址"));
