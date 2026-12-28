@@ -68,6 +68,8 @@ final class NativeApi {
             String[] pair = item.split("=", 2);
             query.put(URLDecoder.decode(pair[0], "UTF-8"), pair.length > 1 ? URLDecoder.decode(pair[1], "UTF-8") : "");
         }
+        if (method.equals("GET") && (route.equals("/api/health") || route.equals("/api/info")))
+            return new JSONObject().put("app","clash-studio").put("version",BuildConfig.VERSION_NAME).put("status","ok").put("platform","android").put("backend","android");
         if (route.equals("/api/client/diagnostics") && method.equals("GET")) {
             JSONObject status = CoreRuntime.INSTANCE.status();
             return new JSONObject().put("schema_version", 1).put("sampled_at", java.time.Instant.now().toString())

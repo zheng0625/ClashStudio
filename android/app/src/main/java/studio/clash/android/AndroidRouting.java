@@ -32,6 +32,7 @@ final class AndroidRouting {
     synchronized JSONObject save(String id, int revision, JSONArray rules, JSONObject config) throws Exception {
         if (revision != revision()) throw new ProfileStore.Failure(409, "分流规则已改变，请重新加载后保存");
         JSONArray checked = validate(rules, config);
+        rejectConflictingExact(checked);
         JSONObject next = new JSONObject(state.toString());
         next.put("revision", revision + 1);
         if (checked.length() == 0) next.getJSONObject("profiles").remove(id);
@@ -46,6 +47,16 @@ final class AndroidRouting {
         } finally { Files.deleteIfExists(temporary); }
         return get(id, config);
     }
+    private static void rejectConflictingExact(JSONArray rules) throws Exception {
+        Map<String,String> targets=new HashMap<>();
+        for (Object item:ConfigEngine.items(rules)) {
+            JSONObject r=(JSONObject)item;
+            if (!r.optBoolean("enabled",true) || !r.getString("kind").equals("DOMAIN")) continue;
+            String previous=targets.putIfAbsent(r.getString("value"),r.getString("target"));
+            if (previous!=null && !previous.equals(r.getString("target")))
+                throw new ProfileStore.Failure(422,"同一精确域名存在互相冲突的目标，请保留一条或禁用旧规则。");
+        }
+    }
     static JSONArray validate(JSONArray rules, JSONObject config) throws Exception {
         if (rules.length() > 500) throw new ProfileStore.Failure(422, "每份订阅最多保存 500 条精确分流规则");
         Set<String> targets = new HashSet<>(ConfigEngine.strings(targets(config)));
@@ -55,7 +66,7 @@ final class AndroidRouting {
             JSONObject rule = (JSONObject)item;
             String kind = rule.getString("kind"), value = rule.getString("value").trim(), target = rule.getString("target");
             if (value.isEmpty() || value.length() > 253 || value.matches("(?s).*[\\s,\\r\\n].*")) throw new ProfileStore.Failure(422, "匹配值不能为空，且不能包含空格、逗号或换行");
-            if (!targets.contains(target) || target.contains(",") || target.contains("\n") || target.contains("\r"))
+            if ((rule.optBoolean("enabled", true) && !targets.contains(target)) || target.isEmpty() || target.contains(",") || target.contains("\n") || target.contains("\r"))
                 throw new ProfileStore.Failure(422, "目标出口已不存在，请重新选择");
             switch (kind) {
                 case "DOMAIN": case "DOMAIN-SUFFIX":

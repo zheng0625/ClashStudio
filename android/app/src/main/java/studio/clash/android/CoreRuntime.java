@@ -283,7 +283,7 @@ final class CoreRuntime {
             action("startListener", "");
         } finally {
             try { core.stopTun(); }
-            finally { action("closeAllConnections", ""); }
+            finally { try { action("closeAllConnections", ""); } finally { systemDnsEnabled=false; if(physicalDns!=null)physicalDns.disable(); } }
         }
     }
     void revoked(ClashVpnService owner) {
@@ -300,7 +300,7 @@ final class CoreRuntime {
         Pending ticket = currentApply;
         JSONObject operation = ticket == null ? lastOperation : ticket.operation.snapshot();
         return new JSONObject().put("operation", operation == null ? JSONObject.NULL : ConfigEngine.copy(operation)).put("lifecycle_queued", lifecycle.getQueue().size()).put("running", phase.equals("running")).put("installed", available()).put("active", value == null ? JSONObject.NULL : ConfigEngine.copy(value))
-            .put("phase", phase).put("sampled_at", Instant.now().toString()).put("operation_id", currentApply == null ? JSONObject.NULL : currentApply.operation.id).put("cancel_requested", currentApply != null && !currentApply.operation.valid()).put("egress_version", egressVersion.get()).put("routing_mode", mode).put("vpn", new JSONObject().put("supported", available()).put("enabled", phase.equals("running")).put("stack", "gvisor"))
+            .put("phase", phase).put("sampled_at", Instant.now().toString()).put("operation_id", currentApply == null ? JSONObject.NULL : currentApply.operation.id).put("cancel_requested", currentApply != null && !currentApply.operation.valid()).put("egress_version", egressVersion.get()).put("routing_mode", mode).put("vpn", new JSONObject().put("supported", available()).put("enabled", phase.equals("running")).put("stack", "gvisor").put("system_dns_registered", phase.equals("running") && systemDnsEnabled))
             .put("proxy", new JSONObject().put("supported", false).put("owned", false))
             .put("tun", new JSONObject().put("supported", false).put("enabled", false).put("admin", false).put("stack", "mixed").put("conflicts", new JSONArray()))
             .put("events", lastError.isEmpty() ? new JSONArray() : new JSONArray().put(new JSONObject().put("time", Instant.now().toString()).put("message", lastError)));

@@ -5,6 +5,7 @@ import android.net.*;
 import android.os.Build;
 import android.os.CancellationSignal;
 import java.net.*;
+import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.*;
 
@@ -73,7 +74,9 @@ final class PhysicalDns {
                 @Override public void onAnswer(byte[] answer,int rcode){reply.complete(answer);}
                 @Override public void onError(DnsResolver.DnsException error){reply.completeExceptionally(error);}
             });
-        try { return reply.get(4, TimeUnit.SECONDS); }
+        try { byte[] answer=reply.get(4, TimeUnit.SECONDS);
+            if (!n.equals(current())) throw new IOException("DNS upstream changed");
+            return answer; }
         finally { cancellation.cancel(); }
     }
 }

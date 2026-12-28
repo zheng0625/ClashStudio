@@ -4,6 +4,10 @@
 
 ## 未发布
 
+### 1.6 候选（尚未正式发布）
+- Android 本地精确分流独立保存，订阅更新时保持优先级；禁用规则不因上游节点下架阻塞应用；拒绝互相冲突的启用精确域名规则。
+- 网络切换过程中拒绝旧物理网络的 DNS 响应，退出探测和 VPN 时关闭专属 DNS 转发器；Android 版本 1.6.0 / versionCode 11。
+
 - 修复 Android 的 Mihomo system DNS 未注册：在启动、探测及网络变化时传入系统解析入口。Android 10+ 通过仅回环 DNS 转发器与非 VPN 物理 Network 上的系统解析器交互（保留 CNAME 与 Private DNS）；旧系统使用实际上游 DNS，避免把 VPN 虚拟 DNS 递归注入。保留订阅规则与 DNS 策略。
 
 - Android 候选：Mihomo v1.19.36 / libmihomo-android v0.3.23（ABI 4）；原生 TUN 启动错误不再显示为连接成功。

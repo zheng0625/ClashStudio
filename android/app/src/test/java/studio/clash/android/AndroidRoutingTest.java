@@ -9,6 +9,32 @@ public class AndroidRoutingTest {
     private JSONArray rules(String kind, String value, String target) throws Exception {
         return new JSONArray().put(new JSONObject().put("kind",kind).put("value",value).put("target",target).put("enabled",true));
     }
+    @Test public void preciseOverrideSurvivesSubscriptionRefreshReopenAndReapply() throws Exception {
+        NativeApi api=new NativeApi(folder.getRoot());
+        JSONObject p=api.store.create("fixture","url","https://example.invalid/profiles",NativeApi.DEMO,null);
+        String id=p.getString("id");
+        api.routing.save(id,1,rules("DOMAIN","gateway.fixture.test","DIRECT"),p.getJSONObject("preview").getJSONObject("config"));
+        assertEquals("DOMAIN,gateway.fixture.test,DIRECT",api.preview(id).getJSONObject("config").getJSONArray("rules").getString(0));
+        String refreshed=NativeApi.DEMO.replace("rules:\n","rules:\n  - DOMAIN-SUFFIX,fixture.test,REJECT\n");
+        JSONObject next=api.store.refresh(id,p.getInt("revision"),refreshed,null);
+        NativeApi reopened=new NativeApi(folder.getRoot());
+        JSONArray compiled=reopened.preview(id).getJSONObject("config").getJSONArray("rules");
+        assertEquals("DOMAIN,gateway.fixture.test,DIRECT",compiled.getString(0));
+        assertEquals("DOMAIN-SUFFIX,fixture.test,REJECT",compiled.getString(1));
+        assertEquals(next.getJSONObject("preview").getJSONObject("config").getJSONArray("rules").getString(1),compiled.getString(2));
+        assertEquals("https://example.invalid/profiles",reopened.store.get(id).getString("source_url"));
+        assertEquals(2,reopened.routing.revision());
+    }
+    @Test public void disabledMissingTargetAndConflictingExactRules() throws Exception {
+        AndroidRouting r=new AndroidRouting(folder.getRoot());JSONObject c=config();
+        JSONArray disabled=rules("DOMAIN","a.fixture.test","retired");
+        disabled.getJSONObject(0).put("enabled",false);
+        r.save("one",1,disabled,c);
+        assertEquals(c.getJSONArray("rules").toString(),r.overlay("one",c).getJSONArray("rules").toString());
+        JSONArray bad=rules("DOMAIN","b.fixture.test","DIRECT");bad.put(rules("DOMAIN","B.fixture.test","REJECT").getJSONObject(0));
+        try {r.save("one",2,bad,c);fail();}catch(ProfileStore.Failure e){assertEquals(422,e.status);}
+        assertEquals(2,r.revision());
+    }
     @Test public void orderedOverlayPersistsWithoutEditingSource() throws Exception {
         AndroidRouting routing = new AndroidRouting(folder.getRoot()); JSONObject original=config();String snapshot=original.toString();
         JSONArray rules=rules("DOMAIN-SUFFIX","Example.COM","REJECT");rules.put(new JSONObject().put("kind","PROCESS-NAME").put("value","com.android.chrome").put("target","DIRECT").put("enabled",true));
