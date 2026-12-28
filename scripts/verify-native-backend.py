@@ -208,7 +208,7 @@ def main():
             saved = api('/api/client/settings', 'PUT', settings)
             assert saved['settings']['dns_leak_prevention']
             summary = api(f'/api/client/network/dns-summary?profile_id={key}')
-            assert summary['source'] == 'selected' and summary['nameservers'] == ['https://1.1.1.1', 'https://8.8.8.8']
+            assert summary['source'] == 'selected' and summary['nameservers'][:2] == ['https://1.1.1.1', 'https://8.8.8.8']
             api('/api/client/network/ip?route=proxy', status=409)
             api('/api/client/runtime/routing-mode', 'PUT', {'mode': 'direct'})
             assert api('/api/client/runtime')['routing_mode'] == 'direct'
@@ -224,6 +224,8 @@ def main():
             lan_port = free_port()
             lan = api('/api/network', 'PUT', {'enabled': True, 'port': lan_port})
             assert lan['running']
+            with client.open(f'http://[::1]:{lan_port}{profile["subscription_path"]}', timeout=5) as response:
+                assert parse_config(response.read().decode())['proxies'][0]['name'] == 'A'
             with client.open(f'http://127.0.0.1:{lan_port}{profile["subscription_path"]}', timeout=5) as response:
                 assert parse_config(response.read().decode())['proxies'][0]['name'] == 'A'
             try:
@@ -269,6 +271,12 @@ def main():
                     time.sleep(.02)
                 assert job['phase'] == 'failed' and job['error']['code']
             api('/api/client/diagnostics')
+            families = api('/api/client/network/dual-stack')
+            assert families['network']['status'] in ('observed', 'unknown')
+            assert families['direct_reachability'] == 'untested'
+            expected = (ROOT / 'src-tauri/Cargo.toml').read_text(encoding='utf-8').split('version = "', 1)[1].split('"', 1)[0]
+            assert api('/api/health')['version'] == expected
+            assert api('/api/client/info')['version'] == expected
             if args.scheduler:
                 with closing(sqlite3.connect(data / 'studio.sqlite3')) as db:
                     db.execute("UPDATE subscriptions SET interval_minutes=1,refreshed_at='2000-01-01T00:00:00+00:00' WHERE id=?", (remote['id'],))

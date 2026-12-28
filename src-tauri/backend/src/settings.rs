@@ -24,9 +24,10 @@ impl Default for DnsOverride {
             nameserver: vec![
                 "https://dns.alidns.com/dns-query".into(),
                 "https://1.1.1.1/dns-query".into(),
+                "https://[2606:4700:4700::1111]/dns-query".into(),
             ],
             fallback: vec![],
-            bootstrap: vec!["223.5.5.5".into(), "1.1.1.1".into()],
+            bootstrap: vec!["223.5.5.5".into(), "1.1.1.1".into(), "2400:3200::1".into()],
             proxy_nameserver: vec![],
             fake_ip_filter: vec!["*.lan".into(), "*.local".into()],
         }
@@ -37,6 +38,7 @@ impl Default for DnsOverride {
 pub struct Settings {
     pub allow_lan: bool,
     pub ipv6: bool,
+    pub ipv6_auto: bool,
     pub tun_strict_route: bool,
     pub dns_leak_prevention: bool,
     pub lan_auth: bool,
@@ -49,7 +51,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             allow_lan: false,
-            ipv6: false,
+            ipv6: true,
+            ipv6_auto: true,
             tun_strict_route: true,
             dns_leak_prevention: false,
             lan_auth: false,
@@ -70,6 +73,10 @@ impl Settings {
         {
             value["lan_auth"] = json!(true);
         }
+        // Old persisted bool values and old clients are explicit choices.
+        if value.get("ipv6_auto").is_none() && value.get("ipv6").is_some() {
+            value["ipv6_auto"] = json!(false);
+        }
         let mut settings: Self = serde_json::from_value(value)?;
         settings.validate()?;
         Ok(settings)
@@ -82,6 +89,14 @@ impl Settings {
             util::write_json(path, &defaults)?;
             Ok(defaults)
         }
+    }
+    pub fn effective_ipv6(&self, config: &Value) -> (bool, bool) {
+        if !self.ipv6_auto {
+            return (self.ipv6, self.ipv6);
+        }
+        let outbound = config["ipv6"].as_bool().unwrap_or(true);
+        let dns = outbound && config["dns"]["ipv6"].as_bool().unwrap_or(true);
+        (outbound, dns)
     }
     pub fn validate(&mut self) -> Result<()> {
         if self.mixed_port.is_some_and(|v| v < 1024) {
@@ -200,6 +215,7 @@ pub fn prepare(
     stack: &str,
     linux: bool,
 ) -> Result<String> {
+    let (ipv6, dns_ipv6) = settings.effective_ipv6(config);
     let mut config = config.clone();
     let root = config
         .as_object_mut()
@@ -236,12 +252,12 @@ pub fn prepare(
             .unwrap_or(json!({}))
     };
     dns.as_object_mut().unwrap().remove("listen");
-    dns["ipv6"] = json!(settings.ipv6);
+    dns["ipv6"] = json!(dns_ipv6);
     if settings.dns_leak_prevention {
-        protect_dns(&mut config, &mut dns);
+        protect_dns(&mut config, &mut dns, ipv6);
     }
     config["dns"] = dns;
-    for (key,value) in json!({"mixed-port":port,"bind-address":if settings.allow_lan{"*"}else{"127.0.0.1"},"allow-lan":settings.allow_lan,"geo-auto-update":false,"ipv6":settings.ipv6,"mode":mode,"find-process-mode":"always","tun":{"enable":false},"external-controller":format!("127.0.0.1:{controller}"),"secret":secret}).as_object().unwrap(){config[key]=value.clone();}
+    for (key,value) in json!({"mixed-port":port,"bind-address":if settings.allow_lan{"*"}else{"127.0.0.1"},"allow-lan":settings.allow_lan,"geo-auto-update":false,"ipv6":ipv6,"mode":mode,"find-process-mode":"always","tun":{"enable":false},"external-controller":format!("127.0.0.1:{controller}"),"secret":secret}).as_object().unwrap(){config[key]=value.clone();}
     if linux {
         let mut profile = config
             .get("profile")
@@ -263,7 +279,7 @@ pub fn prepare(
             "fc00::/7",
             "fe80::/10"
         ]);
-        if settings.ipv6 {
+        if ipv6 {
             let networks = sysinfo::Networks::new_with_refreshed_list();
             for (name, network) in &networks {
                 if name == "ClashStudio" {
@@ -359,9 +375,16 @@ pub fn prepare(
             config["sniffer"] = sniffer;
         }
     }
+    if config["dns"]["enhanced-mode"] == "fake-ip" && dns_ipv6 {
+        let dns = config["dns"].as_object_mut().unwrap();
+        dns.entry("fake-ip-range6").or_insert(json!("fc00::/18"));
+    }
+    if !dns_ipv6 {
+        config["dns"].as_object_mut().unwrap().remove("fake-ip-range6");
+    }
     crate::config::dump_config(&config).map_err(Into::into)
 }
-fn protect_dns(config: &mut Value, dns: &mut Value) {
+fn protect_dns(config: &mut Value, dns: &mut Value, ipv6: bool) {
     let mut groups = crate::config::array(&config["proxy-groups"]).to_vec();
     let names = groups
         .iter()
@@ -383,5 +406,12 @@ fn protect_dns(config: &mut Value, dns: &mut Value) {
     ] {
         dns.as_object_mut().unwrap().remove(key);
     }
-    for (key,value) in json!({"enable":true,"respect-rules":true,"nameserver":[format!("https://1.1.1.1/dns-query#{name}"),format!("https://8.8.8.8/dns-query#{name}")],"default-nameserver":["223.5.5.5"],"proxy-server-nameserver":["https://223.5.5.5/dns-query#DIRECT"],"direct-nameserver":["https://223.5.5.5/dns-query#DIRECT"],"direct-nameserver-follow-policy":false}).as_object().unwrap(){dns[key]=value.clone();}
+    for (key,value) in json!({"enable":true,"respect-rules":true,"nameserver":[format!("https://1.1.1.1/dns-query#{name}"),format!("https://8.8.8.8/dns-query#{name}"),format!("https://[2606:4700:4700::1111]/dns-query#{name}")],"default-nameserver":["223.5.5.5","2400:3200::1"],"proxy-server-nameserver":["https://223.5.5.5/dns-query#DIRECT","https://[2400:3200::1]/dns-query#DIRECT"],"direct-nameserver":["https://223.5.5.5/dns-query#DIRECT","https://[2400:3200::1]/dns-query#DIRECT"],"direct-nameserver-follow-policy":false}).as_object().unwrap(){dns[key]=value.clone();}
+    if !ipv6 {
+        for key in ["default-nameserver", "nameserver", "proxy-server-nameserver", "direct-nameserver"] {
+            if let Some(servers) = dns[key].as_array_mut() {
+                servers.retain(|s| !s.as_str().is_some_and(|v| v.contains('[') || v.parse::<std::net::Ipv6Addr>().is_ok()));
+            }
+        }
+    }
 }

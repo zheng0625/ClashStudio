@@ -261,3 +261,27 @@ fn settings_reject_invalid_dns_and_lan_auth() {
     assert!(settings.lan_auth);
     assert!(util::hash("synthetic").len() == 64);
 }
+
+#[test]
+fn desktop_ipv6_auto_and_legacy_override() {
+    use clash_studio_backend::{settings::{Settings,prepare},config::parse_config};
+    let cfg = json!({"proxies":[{"name":"Local","type":"socks5","server":"127.0.0.1","port":9}],"ipv6":true,"dns":{"enable":true,"enhanced-mode":"fake-ip"},"rules":["MATCH,DIRECT"]});
+    let fresh = Settings::parse(json!({})).unwrap();
+    assert!(fresh.ipv6_auto);
+    let result = |settings: &Settings,cfg:&serde_json::Value| parse_config(&prepare(cfg, settings, 17890, 18890, "test", "rule", true, "mixed", false).unwrap()).unwrap();
+    let enabled = result(&fresh,&cfg);
+    assert_eq!(enabled["ipv6"],true);
+    assert_eq!(enabled["dns"]["ipv6"],true);
+    assert_eq!(enabled["dns"]["fake-ip-range6"],"fc00::/18");
+    let mut cfg = cfg.clone(); cfg["ipv6"]=json!(false);
+    assert_eq!(result(&fresh,&cfg)["ipv6"],false);
+    let old = Settings::parse(json!({"ipv6":false})).unwrap();
+    assert!(!old.ipv6_auto);
+    cfg["ipv6"]=json!(true);
+    assert_eq!(result(&old,&cfg)["ipv6"],false);
+    let old_on=Settings::parse(json!({"ipv6":true})).unwrap();
+    cfg["ipv6"]=json!(false);
+    assert_eq!(result(&old_on,&cfg)["ipv6"],true);
+    cfg["dns"]["fake-ip-range6"]=json!("fd00:1234::/96");
+    assert_eq!(result(&old_on,&cfg)["dns"]["fake-ip-range6"],"fd00:1234::/96");
+}
