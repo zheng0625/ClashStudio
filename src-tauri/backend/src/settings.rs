@@ -313,6 +313,10 @@ pub fn prepare(
             config["skip-auth-prefixes"] = json!(["127.0.0.0/8", "::1/128"]);
         }
     }
+    if !tun && !settings.dns_leak_prevention && config["dns"]["enable"] == true {
+        let dns = config["dns"].as_object_mut().unwrap();
+        dns.entry("nameserver").or_insert(json!(["system"]));
+    }
     if tun {
         config["tun"] = json!({"enable":true,"device":"ClashStudio","stack":stack,"auto-route":true,"strict-route":settings.tun_strict_route,"auto-detect-interface":true,"dns-hijack":["any:53","tcp://any:53"]});
         let dns = config["dns"].as_object_mut().unwrap();
@@ -320,12 +324,18 @@ pub fn prepare(
         for (key, value) in [
             ("enhanced-mode", json!("fake-ip")),
             ("fake-ip-range", json!("198.18.0.1/16")),
+            ("default-nameserver", if ipv6 { json!(["223.5.5.5","1.1.1.1","2400:3200::1"]) } else {json!(["223.5.5.5","1.1.1.1"])}),
             (
                 "nameserver",
-                json!([
+                if ipv6 { json!([
+                    "https://dns.alidns.com/dns-query",
+                    "https://1.1.1.1/dns-query",
+                    "https://[2400:3200::1]/dns-query",
+                    "https://[2606:4700:4700::1111]/dns-query"
+                ]) } else { json!([
                     "https://dns.alidns.com/dns-query",
                     "https://1.1.1.1/dns-query"
-                ]),
+                ]) },
             ),
         ] {
             dns.entry(key).or_insert(value);

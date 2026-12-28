@@ -1221,13 +1221,13 @@ impl Service {
             }
             ("GET", ["api", "client", "network", "dual-stack"]) => {
                 let active = self.runtime.active();
-                let dns = if active.is_null() { Value::Null } else {
-                    self.runtime.current_inputs().0["config"]["dns"].clone()
-                };
+                let config = if active.is_null() { Value::Null } else { self.runtime.current_inputs().0["config"].clone() };
+                let settings = self.runtime.settings();
+                let effective = settings.effective_ipv6(&config);
                 json!({"tun_interface":Runtime::tun_interface_families(),"network":monitor::route_diagnostics(),
                     "active":!active.is_null(),"ipv6_auto":self.runtime.settings().ipv6_auto,
                     "ipv6_preference":self.runtime.settings().ipv6,
-                    "subscription_dns_ipv6":dns["ipv6"],"direct_reachability":"untested","proxy_reachability":"untested"})
+                    "configured_ipv6":effective.0,"configured_dns_ipv6":effective.1,"subscription_dns_ipv6":config["dns"]["ipv6"],"direct_reachability":"untested","proxy_reachability":"untested"})
             }
             ("GET", ["api", "client", "diagnostics"]) => {
                 let jobs = self.jobs.lock().unwrap();
