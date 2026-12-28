@@ -38,5 +38,10 @@
     "file": "../source/mihomo-v1.19.36-source.tar.gz",
     "url": "https://codeload.github.com/MetaCubeX/mihomo/tar.gz/refs/tags/v1.19.36",
     "sha256": "5aa7833cb1aa17b39131f6423da2c87180d7a7e18a556634b3339b809b00122a"
+  },
+  {
+    "file": "../source/libmihomo-android-v0.3.23-source.tar.gz",
+    "url": "https://codeload.github.com/oviron/libmihomo-android/tar.gz/refs/tags/v0.3.23",
+    "sha256": "506657af1165d83eac879c0bbf104fc95293b85a24ce2f593befecc0e6e0d3e0"
   }
 ]
