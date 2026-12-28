@@ -30,18 +30,30 @@ def main():
     source_count = 0
     with zipfile.ZipFile(package / 'source/ClashStudio-source.zip') as source:
         names = source.namelist()
+        prefix = 'ClashStudio-1.6/' if 'ClashStudio-1.6/SOURCE-MANIFEST.json' in names else ''
         for required in ['CHANGELOG.md', 'src-tauri/backend/Cargo.toml', 'src-tauri/backend/Cargo.lock',
                          'src-tauri/backend/src/service.rs', 'src-tauri/backend/src/runtime.rs',
                          'src-tauri/backend/tests/native_runtime.rs', 'scripts/verify-native-package.py']:
-            assert required in names, required
+            assert prefix+required in names, required
+        declared = {}
+        if prefix:
+            manifest=json.loads(source.read(prefix+'SOURCE-MANIFEST.json'))
+            assert manifest['version']=='1.6.0'
+            declared={item['path']:item for item in manifest['files']}
+            assert prefix+'android/app/build.gradle.kts' in names
         for name in names:
-            if name.endswith('/'):
+            if name.endswith('/') or name==prefix+'SOURCE-MANIFEST.json':
                 continue
-            relative = PurePosixPath(name)
+            assert name.startswith(prefix),name
+            relative = PurePosixPath(name[len(prefix):])
             assert not relative.is_absolute() and '..' not in relative.parts and 'target' not in relative.parts, name
             actual = ROOT.joinpath(*relative.parts)
-            assert actual.is_file() and source.read(name) == actual.read_bytes(), name
+            payload=source.read(name)
+            assert actual.is_file() and payload == actual.read_bytes(), name
+            if prefix:
+                item=declared.pop(relative.as_posix());assert len(payload)==item['bytes'] and hashlib.sha256(payload).hexdigest()==item['sha256'],name
             source_count += 1
+        assert not declared
     with zipfile.ZipFile(archive) as zipped:
         assert zipped.testzip() is None
     manifest = json.loads((package / 'manifest.json').read_text(encoding='utf-8'))

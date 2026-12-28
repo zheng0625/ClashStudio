@@ -31,6 +31,7 @@ FILES = [
 def main():
     if OUTPUT.exists():
         raise SystemExit('Keep the existing source release; choose a new version.')
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     paths = {ROOT / name for name in FILES if (ROOT / name).is_file()}
     for folder in DIRECTORIES:
         paths.update(p for p in (ROOT / folder).rglob('*') if p.is_file())
