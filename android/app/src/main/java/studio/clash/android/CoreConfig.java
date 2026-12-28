@@ -47,6 +47,8 @@ final class CoreConfig {
                 provider.put("path", "providers/" + UUID.nameUUIDFromBytes((field+key).getBytes(java.nio.charset.StandardCharsets.UTF_8)) + ".yaml");
             }
         }
+        if(settings.optBoolean("cn_direct_enhanced",false)) CnDirect.apply(config,dns,
+            "rule".equals(config.optString("mode"))&&!settings.optBoolean("dns_leak_prevention",false)&&(override==null||!override.optBoolean("enabled")));
         return config;
     }
     static boolean usesSystemDns(Object value) throws JSONException {

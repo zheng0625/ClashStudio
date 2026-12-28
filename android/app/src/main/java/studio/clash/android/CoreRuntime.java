@@ -198,6 +198,7 @@ final class CoreRuntime {
         JSONObject config = CoreConfig.prepare(preview.getJSONObject("config"), settings, port);
         // Per-connection app labels come from the TUN uid resolver; only the VPN core enables it.
         config.put("find-process-mode", "always");
+        if(settings.optBoolean("cn_direct_enhanced",false)) CnDirectSeed.install(context,new File(context.getNoBackupFilesDir(),"mihomo"));
         ClashVpnService previous = service; service = null;
         shutdown(null);
         if (previous != null && previous != owner) previous.finishService();

@@ -1,4 +1,6 @@
 {
+  "国内直连增强": "Enhanced mainland China direct routing",
+  "规则模式下，未被已有规则指定的中国大陆域名与 IP 在兜底前直连。保留订阅与手动规则，关闭即可恢复。": "In Rule mode, unmatched mainland Chinese domains and IPs connect directly before the fallback. Explicit rules are preserved. Switch off to restore the original behavior.",
   "选择选项": "Choose an option",
   "搜索选项": "Search options",
   "没有匹配的选项": "No matching options",

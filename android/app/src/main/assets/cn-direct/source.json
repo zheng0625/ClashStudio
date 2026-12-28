@@ -1,0 +1,14 @@
+{
+  "repository": "https://github.com/MetaCubeX/meta-rules-dat",
+  "revision": "339cbd70d827d5461fa04a83a11319a637cb5a87",
+  "files": {
+    "geosite": {
+      "sha256": "aac2c8fa47c478e1b0f269391a6da9e3a33af590030c93884b206d3d0d356006",
+      "entries": 108628
+    },
+    "geoip": {
+      "sha256": "4eb1cd9f0d95c3fafd0dedf9f4b8b8307b4c4a965d332ad72217f4ad2778c247",
+      "entries": 5404
+    }
+  }
+}

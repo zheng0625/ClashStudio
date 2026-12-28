@@ -40,6 +40,7 @@ pub struct Settings {
     pub ipv6: bool,
     pub ipv6_auto: bool,
     pub tun_strict_route: bool,
+    pub cn_direct_enhanced: bool,
     pub dns_leak_prevention: bool,
     pub lan_auth: bool,
     pub mixed_port: Option<u16>,
@@ -54,6 +55,7 @@ impl Default for Settings {
             ipv6: true,
             ipv6_auto: true,
             tun_strict_route: true,
+            cn_direct_enhanced: false,
             dns_leak_prevention: false,
             lan_auth: false,
             mixed_port: None,
@@ -255,6 +257,9 @@ pub fn prepare(
     dns["ipv6"] = json!(dns_ipv6);
     if settings.dns_leak_prevention {
         protect_dns(&mut config, &mut dns, ipv6);
+    }
+    if settings.cn_direct_enhanced {
+        crate::cn_direct::apply(&mut config,&mut dns,mode=="rule"&&!settings.dns_leak_prevention&&!settings.dns_override.enabled)?;
     }
     config["dns"] = dns;
     for (key,value) in json!({"mixed-port":port,"bind-address":if settings.allow_lan{"*"}else{"127.0.0.1"},"allow-lan":settings.allow_lan,"geo-auto-update":false,"ipv6":ipv6,"mode":mode,"find-process-mode":"always","tun":{"enable":false},"external-controller":format!("127.0.0.1:{controller}"),"secret":secret}).as_object().unwrap(){config[key]=value.clone();}

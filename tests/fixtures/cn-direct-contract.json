@@ -1,0 +1,16 @@
+{
+  "before": [
+    "DOMAIN,magpie.test,DIRECT",
+    "DOMAIN-SUFFIX,googleapis.cn,Proxy",
+    "GEOIP,CN,DIRECT,no-resolve",
+    "MATCH,Proxy"
+  ],
+  "after": [
+    "DOMAIN,magpie.test,DIRECT",
+    "DOMAIN-SUFFIX,googleapis.cn,Proxy",
+    "GEOIP,CN,DIRECT,no-resolve",
+    "RULE-SET,ClashStudio-CN-geosite_,DIRECT",
+    "RULE-SET,ClashStudio-CN-geoip,DIRECT",
+    "MATCH,Proxy"
+  ]
+}

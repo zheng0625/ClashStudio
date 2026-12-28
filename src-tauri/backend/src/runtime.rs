@@ -476,6 +476,7 @@ impl Runtime {
         util::atomic(&candidate, &payload)?;
         let mut loaded = false;
         let result = (|| {
+            if self.settings().cn_direct_enhanced {crate::cn_direct::seed(&self.directory)?;}
             crate::geodata::seed(&self.root, &self.directory)?;
             self.phase("validating", id);
             self.validate(&candidate, epoch)?;

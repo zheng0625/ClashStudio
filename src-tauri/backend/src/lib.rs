@@ -1,5 +1,6 @@
 //! Native desktop backend migration. No Python, WebView or system state is used here.
 pub mod config;
+mod cn_direct;
 pub mod contracts;
 pub mod error;
 pub mod geodata;
