@@ -25,8 +25,7 @@ fn setup() -> Option<(tempfile::TempDir, Arc<Runtime>, u16)> {
     };
     let binary = repository.join("bin").join(name);
     if !binary.exists() {
-        eprintln!("real-core regression skipped: bundled core unavailable");
-        return None;
+        panic!("required real-core regression: bundled core unavailable at {}", binary.display());
     }
     let temporary = tempfile::tempdir().unwrap();
     fs::create_dir(temporary.path().join("bin")).unwrap();
@@ -58,8 +57,7 @@ fn canonical_data_path_loads_geoip_database_on_validate_start_and_reload() {
         .to_owned();
     let database = repository.join("bin/geodata/Country.mmdb");
     if !database.is_file() {
-        eprintln!("GeoIP regression skipped: bundled database unavailable");
-        return;
+        panic!("required GeoIP regression: bundled database unavailable at {}", database.display());
     }
     fs::copy(&database, runtime.directory.join("Country.mmdb")).unwrap();
     let source = SOURCE.replace(

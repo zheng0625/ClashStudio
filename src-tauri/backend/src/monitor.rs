@@ -283,8 +283,28 @@ pub struct Probe {
     pending: Mutex<Option<Arc<Runtime>>>,
     pub epoch: AtomicU64,
     pub slots: AtomicUsize,
+    names: Mutex<HashSet<String>>,
+}
+pub struct ProbeSlot<'a> { probe: &'a Probe, key: String }
+impl Drop for ProbeSlot<'_> {
+    fn drop(&mut self) {
+        self.probe.names.lock().unwrap().remove(&self.key);
+        self.probe.slots.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 impl Probe {
+    /// Claim a slot before preparing or composing an on-demand core.
+    pub fn claim(&self, key: String, ticket: u64) -> Result<ProbeSlot<'_>> {
+        self.check(ticket)?;
+        let mut names = self.names.lock().unwrap();
+        if names.contains(&key) { return Err(Error::new(429, "该节点已在测速，请稍后重试")); }
+        if self.slots.fetch_add(1, Ordering::SeqCst) >= 16 {
+            self.slots.fetch_sub(1, Ordering::SeqCst);
+            return Err(Error::new(429, "已有 16 个节点正在测速，请稍后重试"));
+        }
+        names.insert(key.clone());
+        Ok(ProbeSlot { probe: self, key })
+    }
     pub fn new(main: Arc<Runtime>) -> Self {
         Self {
             main,
@@ -296,6 +316,7 @@ impl Probe {
             pending: Mutex::new(None),
             epoch: AtomicU64::new(0),
             slots: AtomicUsize::new(0),
+            names: Mutex::new(HashSet::new()),
         }
     }
     pub fn cancel(&self) {
@@ -463,17 +484,6 @@ impl Probe {
         ticket: u64,
     ) -> Result<Value> {
         self.check(ticket)?;
-        if self.slots.fetch_add(1, Ordering::SeqCst) >= 4 {
-            self.slots.fetch_sub(1, Ordering::SeqCst);
-            return Err(Error::new(429, "已有四个节点正在测速，请稍后重试"));
-        }
-        struct Slot<'a>(&'a AtomicUsize);
-        impl Drop for Slot<'_> {
-            fn drop(&mut self) {
-                self.0.fetch_sub(1, Ordering::SeqCst);
-            }
-        }
-        let _slot = Slot(&self.slots);
         let url = match endpoint {
             "cloudflare" => "https://cp.cloudflare.com/generate_204",
             "gstatic" => "https://www.gstatic.com/generate_204",

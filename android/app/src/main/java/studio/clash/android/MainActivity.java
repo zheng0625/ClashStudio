@@ -49,7 +49,7 @@ public class MainActivity extends ComponentActivity {
     private final ExecutorService statusRequests = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(8));
     private final ExecutorService lifecycleRequests = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(2));
     private final ExecutorService downloadRequests = new ThreadPoolExecutor(2, 2, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(4));
-    private final ExecutorService probeRequests = new ThreadPoolExecutor(4, 4, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(8));
+    private final ExecutorService probeRequests = new ThreadPoolExecutor(DelaySpec.MAX_CONCURRENT, DelaySpec.MAX_CONCURRENT, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(12));
     private static boolean cancellableCoreWork(String path) {
         String route = path.split("\\?", 2)[0];
         return route.equals("/api/client/runtime/apply") || route.equals("/api/client/runtime/delay") || route.startsWith("/api/client/probe/");

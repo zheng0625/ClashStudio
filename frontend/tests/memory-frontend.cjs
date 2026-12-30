@@ -24,7 +24,7 @@ function setup(name,props,api,bindings,extra={}){
     navigator:{clipboard:{writeText:async()=>{}},languages:['zh-CN'],language:'zh-CN'},
     matchMedia:()=>({matches:false}),
     onMounted:()=>{},onUnmounted:()=>{},defineProps:()=>props,defineEmits:()=>((...args)=>events.push(args)),
-    api,t:s=>s,message:s=>s,locale:Vue.ref('zh-CN'),isDesktop:false,confirmDialog:async()=>true,...extra})
+    api,ApiError:class ApiError extends Error{},t:s=>s,message:s=>s,locale:Vue.ref('zh-CN'),isDesktop:false,confirmDialog:async()=>true,...extra})
   scope.run(()=>vm.runInContext(ts.transpileModule(source+'\nglobalThis.bindings={'+bindings+'};',{
     compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText,context,{filename:name}))
   return {...context.bindings,events,dispose:()=>scope.stop()}
@@ -333,3 +333,40 @@ test('network dashboard keeps chart history only on the overview page',async()=>
   assert.equal(await run(true),1)
   assert.equal(await run(false),0)
 })
+
+test('probe concurrency defaults and bounds, dedupe, failures and cancellation over 240 nodes',async()=>{
+  for(const mobile of [false,true]){
+    for(const max of [false,true]){
+      let active=0,peak=0,calls=[];
+      const panel=setup('ProxyPanel.vue',{...proxyProps(proxyFixture(3,240)),compactOnly:mobile},async(path,method,body)=>{
+        assert.equal(path,'/api/client/runtime/delay');calls.push(body.name);
+        active++;peak=Math.max(peak,active);await tick();active--;
+        const n=Number(body.name.slice(5));
+        if(n%7===0)throw new Error('fixture transport timeout')
+        return {status:n%5===0?'unreachable':'ok',delay_ms:50,checked_at:''}
+      },'measure,allNodes,concurrency,concurrencyOptions,completed,testing,inFlight,results');
+      try{
+        const defaultLimit=mobile?8:12;
+        assert.equal(panel.concurrency.value,defaultLimit);
+        if(max)panel.concurrency.value=mobile?12:16;
+        await panel.measure([...panel.allNodes.value,...panel.allNodes.value]);
+        assert.equal(peak,max?(mobile?12:16):defaultLimit);
+        assert.equal(new Set(calls).size,240);assert.equal(calls.length,240);
+        assert.equal(panel.completed.value,240);assert.equal(panel.inFlight.value,0);
+        assert.equal(panel.results.value['node-0'].status,'failed');
+        assert.equal(panel.results.value['node-5'].status,'unreachable');
+        assert.equal(panel.results.value['node-6'].status,'ok');
+      }finally{panel.dispose()}
+    }
+  }
+  let releases=[],calls=0;
+  const panel=setup('ProxyPanel.vue',proxyProps(proxyFixture(1,240)),async()=>{calls++;return new Promise(resolve=>releases.push(()=>resolve({status:'ok',delay_ms:5})))},'testAll,cancel,results,inFlight,testing');
+  try{
+    const run=panel.testAll();await tick();assert.equal(calls,12);
+    panel.cancel();assert.equal(panel.testing.value,false);assert.equal(panel.inFlight.value,12);
+    await panel.testAll();assert.equal(calls,12);
+    releases.forEach(f=>f());await run;assert.equal(panel.inFlight.value,0);
+    assert.equal(Object.values(panel.results.value).filter(r=>r.status==='cancelled').length,240);
+    assert.equal(calls,12);
+  }finally{panel.dispose()}
+});

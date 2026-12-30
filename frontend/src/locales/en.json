@@ -904,7 +904,6 @@
   "管理可复用分流逻辑，按顺序组合到当前方案。": "Manage reusable routing logic and add it to the current profile in priority order.",
   "编辑订阅的节点、策略组与规则；保存发布后再应用。": "Edit subscription nodes, groups and rules. Save and publish, then apply.",
   "代理端口请在“连接与代理”中修改，本机与局域网共用。": "Change the shared local and LAN proxy port under Connection & proxy.",
-  "{0} 份订阅": "{0} subscriptions",
   "上传流量优先": "Upload",
   "下载流量优先": "Download",
   "全部出口 / 策略": "All routes",
@@ -1038,5 +1037,9 @@
   "仅影响本程序，不修改系统网络设置。": "Applies to this app only. System network settings stay unchanged.",
   "每页规则": "Rules per page",
   "当前显示第 {0}–{1} 条": "Showing {0}–{1}",
-  "分流规则分页": "Routing rule pages"
+  "分流规则分页": "Routing rule pages",
+  "测速并发": "Parallel probes",
+  "HTTP 延迟 · 单节点超时 5 秒": "HTTP latency · 5-second timeout",
+  "运行配置追加规则（下次应用）": "Runtime-only rules (next apply)",
+  "插入位置（从 0 开始）": "Insertion index (zero-based)"
 }

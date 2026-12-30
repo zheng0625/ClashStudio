@@ -8,15 +8,19 @@ final class CoreConfig {
     static JSONObject prepare(JSONObject source, JSONObject settings, int port) throws Exception {
         if (port < 1024 || port > 65535) throw new ProfileStore.Failure(422, "代理端口必须为 1024–65535");
         JSONObject config = ConfigEngine.copy(source);
+        boolean ipv6Auto = settings.optBoolean("ipv6_auto", !settings.has("ipv6"));
+        boolean dualStack = ipv6Auto ? source.optBoolean("ipv6", true) : settings.optBoolean("ipv6", true);
+        JSONObject sourceDns = source.optJSONObject("dns");
+        boolean dnsIpv6 = dualStack && (!ipv6Auto || sourceDns == null || sourceDns.optBoolean("ipv6", true));
         for (String field : Arrays.asList("external-controller", "external-controller-tls", "external-controller-unix", "external-controller-pipe", "external-ui", "external-ui-url", "secret", "listeners", "authentication", "interface-name", "routing-mark", "ss-config", "vmess-config", "tuic-server")) config.remove(field);
         for (String field : Arrays.asList("port", "socks-port", "redir-port", "tproxy-port")) config.put(field, 0);
         config.put("mixed-port", port).put("allow-lan", false).put("bind-address", "127.0.0.1")
             .put("tun", new JSONObject().put("enable", false)).put("find-process-mode", "off")
-            .put("ipv6", settings.optBoolean("ipv6", true)).put("log-level", "warning")
+            .put("ipv6", dualStack).put("log-level", "warning")
             .put("profile", new JSONObject().put("store-selected", false).put("store-fake-ip", true));
         if (!Arrays.asList("rule", "global", "direct").contains(config.optString("mode"))) config.put("mode", "rule");
         JSONObject dns = config.optJSONObject("dns"); if (dns == null) dns = new JSONObject();
-        dns.put("enable", true).put("listen", "").put("ipv6", settings.optBoolean("ipv6", true));
+        dns.put("enable", true).put("listen", "").put("ipv6", dnsIpv6);
         if (!dns.has("enhanced-mode")) dns.put("enhanced-mode", "fake-ip");
         dns.put("fake-ip-range", TunnelPlan.FAKE4);
         if (!dns.has("nameserver")) dns.put("nameserver", new JSONArray().put("https://223.5.5.5/dns-query").put("https://1.1.1.1/dns-query"));
@@ -27,9 +31,8 @@ final class CoreConfig {
             String[][] fields = {{"nameserver","nameserver"},{"fallback","fallback"},{"bootstrap","default-nameserver"},{"proxy_nameserver","proxy-server-nameserver"},{"fake_ip_filter","fake-ip-filter"}};
             for (String[] pair : fields) dns.put(pair[1], override.getJSONArray(pair[0]));
         }
-        boolean dualStack = settings.optBoolean("ipv6", true);
         // With no v6 pool Mihomo intentionally returns NODATA for AAAA in fake-ip mode.
-        if (dualStack && "fake-ip".equals(dns.optString("enhanced-mode"))) dns.put("fake-ip-range6", TunnelPlan.FAKE6);
+        if (dnsIpv6 && "fake-ip".equals(dns.optString("enhanced-mode"))) dns.put("fake-ip-range6", TunnelPlan.FAKE6);
         else dns.remove("fake-ip-range6");
         // On a cold mobile resolver, a quick empty A may beat the only usable AAAA
         // by more than the core default (100ms). Preserve explicit profile policy.
@@ -47,8 +50,7 @@ final class CoreConfig {
                 provider.put("path", "providers/" + UUID.nameUUIDFromBytes((field+key).getBytes(java.nio.charset.StandardCharsets.UTF_8)) + ".yaml");
             }
         }
-        if(settings.optBoolean("cn_direct_enhanced",false)) CnDirect.apply(config,dns,
-            "rule".equals(config.optString("mode"))&&!settings.optBoolean("dns_leak_prevention",false)&&(override==null||!override.optBoolean("enabled")));
+        if(settings.optBoolean("cn_direct_enhanced",false)) CnDirect.apply(config);
         return config;
     }
     static boolean usesSystemDns(Object value) throws JSONException {

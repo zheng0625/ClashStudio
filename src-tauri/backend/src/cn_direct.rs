@@ -25,19 +25,9 @@ pub fn seed(home: &Path) -> Result<()> {
     }
     Ok(())
 }
-fn uses_system(v: &Value) -> bool {
-    match v {
-        Value::String(s) => {
-            s.eq_ignore_ascii_case("system") || s.to_ascii_lowercase().starts_with("system://")
-        }
-        Value::Array(a) => a.iter().any(uses_system),
-        Value::Object(m) => m.values().any(uses_system),
-        _ => false,
-    }
-}
-pub fn apply(config: &mut Value, dns: &mut Value, manage_dns: bool) -> Result<()> {
+pub fn apply(config: &mut Value) -> Result<Value> {
     let Some(rules) = config["rules"].as_array() else {
-        return Ok(());
+        return Ok(json!({"added_rules": [], "insertion_index": 0}));
     };
     let at = rules
         .iter()
@@ -68,24 +58,14 @@ pub fn apply(config: &mut Value, dns: &mut Value, manage_dns: bool) -> Result<()
             name.push('_');
         }
         p.insert(name.clone(),json!({"type":"file","behavior":behavior,"format":"mrs","path":format!("studio-cn/{key}.mrs")}));
-        added.push(json!(format!("RULE-SET,{name},DIRECT")));
+        added.push(json!(format!("RULE-SET,{name},DIRECT{}", if key == "geoip" { ",no-resolve" } else { "" })));
     }
     config["rules"]
         .as_array_mut()
         .unwrap()
-        .splice(at..at, added);
-    // Add post-route DNS only for profiles that already trust the physical network resolver.
-    if manage_dns
-        && dns.get("direct-nameserver").is_none()
-        && dns.get("direct-nameserver-follow-policy").is_none()
-        && ["+.cn", "*.cn", ".cn", "geosite:cn"]
-            .iter()
-            .any(|k| uses_system(&dns["nameserver-policy"][*k]))
-    {
-        dns["direct-nameserver"] = json!(["system"]);
-        dns["direct-nameserver-follow-policy"] = json!(true);
-    }
-    Ok(())
+        .splice(at..at, added.clone());
+    // No DNS changes: explicit IPs match the IP set; unknown domains never force DNS resolution.
+    Ok(json!({"added_rules": added, "insertion_index": at}))
 }
 
 #[cfg(test)]
@@ -98,25 +78,12 @@ mod tests {
         ))
         .unwrap();
         let config = json!({"rules":f["before"],"rule-providers":{"ClashStudio-CN-geosite":{"type":"http","url":"https://example.invalid/set"}}});
-        for (p, manage, expected) in [
-            (json!({"+.cn":["system"]}), true, true),
-            (json!({"+.cn":["system"]}), false, false),
-            (json!({"+.private":["system"]}), true, false),
-        ] {
-            let mut c = config.clone();
-            let mut d = json!({"nameserver-policy":p});
-            apply(&mut c, &mut d, manage).unwrap();
-            assert_eq!(c["rules"], f["after"]);
-            assert_eq!(d["direct-nameserver"] == json!(["system"]), expected);
-            assert_eq!(
-                c["rule-providers"]["ClashStudio-CN-geosite_"]["path"],
-                "studio-cn/geosite.mrs"
-            );
-        }
-        let mut d = json!({"nameserver-policy":{"+.cn":["system"]},"direct-nameserver":["tcp://127.0.0.1:12345"]});
-        let old = d.clone();
-        apply(&mut config.clone(), &mut d, true).unwrap();
-        assert_eq!(old, d);
+        let mut c = config.clone();
+        let summary = apply(&mut c).unwrap();
+        assert_eq!(c["rules"], f["after"]);
+        assert_eq!(summary["insertion_index"], 3);
+        assert_eq!(summary["added_rules"], json!([f["after"][3],f["after"][4]]));
+        assert_eq!(c["rule-providers"]["ClashStudio-CN-geosite_"]["path"], "studio-cn/geosite.mrs");
     }
     #[test]
     fn offline_seed_and_repair() {

@@ -119,7 +119,9 @@ final class NativeApi {
             }
         }
         if (route.startsWith("/api/client/preview/") && method.equals("GET")) {
-            return preview(route.substring("/api/client/preview/".length()));
+            JSONObject result=preview(route.substring("/api/client/preview/".length()));
+            JSONObject summary=store.settings().optBoolean("cn_direct_enhanced",false) ? CnDirect.apply(ConfigEngine.copy(result.getJSONObject("config"))) : new JSONObject().put("added_rules",new JSONArray()).put("insertion_index",0);
+            return result.put("runtime_rules",summary);
         }
         if (route.equals("/api/client/proxy-catalog") && method.equals("GET")) {
             String id = query.getOrDefault("profile_id", ""); JSONObject catalog = store.catalog(id);

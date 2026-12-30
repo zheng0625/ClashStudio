@@ -12,11 +12,11 @@ ENDPOINTS = {"cloudflare": "https://cp.cloudflare.com/generate_204",
 class DelayMonitor:
     def __init__(self, runtime):
         self.runtime = runtime
-        self.slots = threading.BoundedSemaphore(4)
+        self.slots = threading.BoundedSemaphore(16)
 
     def probe(self, name, endpoint, timeout_ms):
-        if not self.slots.acquire(timeout=8):
-            raise HTTPException(429, "已有四个节点正在测速，请稍后重试")
+        if not self.slots.acquire(blocking=False):
+            raise HTTPException(429, "已有 16 个节点正在测速，请稍后重试")
         try:
             with self.runtime.lock:
                 if not self.runtime.alive():

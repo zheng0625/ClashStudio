@@ -530,7 +530,7 @@ impl Service {
         let (composed, row) = self.runtime.current_inputs();
         {
             let _guard = self.runtime.lifecycle.lock().unwrap();
-            util::write_json(&self.data.join("client-settings.json"), &settings)?;
+            settings.save(&self.data.join("client-settings.json"))?;
             *self.runtime.preferences.lock().unwrap() = settings.clone();
         }
         if !active.is_null() {
@@ -548,7 +548,7 @@ impl Service {
                 || Ok(()),
             );
             if let Err(error) = result {
-                util::write_json(&self.data.join("client-settings.json"), &old)?;
+                old.save(&self.data.join("client-settings.json"))?;
                 *self.runtime.preferences.lock().unwrap() = old;
                 return Err(error);
             }
@@ -952,6 +952,10 @@ impl Service {
             ("PUT", ["api", "client", "workspace"]) => self.save_workspace(body.clone())?,
             ("GET", ["api", "client", "preview", key]) => {
                 let (row, mut composed) = self.profile(key)?;
+                let mut selected = composed["config"].clone();
+                composed["runtime_rules"] = if self.runtime.settings().cn_direct_enhanced {
+                    crate::cn_direct::apply(&mut selected)?
+                } else { json!({"added_rules": [], "insertion_index": 0}) };
                 composed["profile_revision"] = row["revision"].clone();
                 composed["published_conflict"] =
                     json!(row["last_error"].as_str().is_some_and(|s| !s.is_empty()));
@@ -1153,7 +1157,8 @@ impl Service {
                 } else {
                     5000
                 };
-                self.probe.check(ticket)?;
+                let probe_key = json!([body["profile_id"], body["profile_revision"], body["workspace_revision"], name, endpoint]).to_string();
+                let _slot = self.probe.claim(probe_key, ticket)?;
                 let mut runtime = self.runtime.clone();
                 if let Some(profile) = body["profile_id"].as_str() {
                     let (row, composed) = self.profile(profile)?;
@@ -1702,7 +1707,8 @@ pub fn run_server(root: &Path, data: &Path, port: u16, parent: u32, token: &str)
     let service = Service::new(root, data, parent, actual)?;
     let (queue, receiver) = mpsc::sync_channel::<(tiny_http::Request, u64, u64)>(48);
     let receiver = Arc::new(Mutex::new(receiver));
-    for _ in 0..12 {
+    // Up to 16 latency probes; reserve eight workers for control/status.
+    for _ in 0..24 {
         let service = service.clone();
         let receiver = receiver.clone();
         let token = token.to_owned();

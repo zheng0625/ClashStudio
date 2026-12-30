@@ -1,6 +1,6 @@
 """Run under 'unshare -n' as root. The host interfaces/routes must never be touched.
 Arguments: real Linux Mihomo, JSON produced by backend-contract op:prepare (CN enhancement enabled).
-Validates live egress for literal CN IPs and domains not in the domain list that resolve to CN IPs.
+Validates actual literal CN IP direct; unknown domains stay with existing fallback (no DNS-forcing).
 """
 import contextlib,ipaddress,json,os,shutil,socket,sys,struct,subprocess,tempfile,time
 from pathlib import Path
@@ -28,8 +28,12 @@ def main(core,source):
                 try:
                     with socket.create_connection(('127.0.0.1',mp),.1):break
                 except OSError:time.sleep(.05)
-            for h,family in [(v4,socket.AF_INET),(v6,socket.AF_INET6),('unlisted-v4.fixture.invalid',socket.AF_INET),('unlisted-v6.fixture.invalid',socket.AF_INET6)]:
+            for h,family in [(v4,socket.AF_INET),(v6,socket.AF_INET6)]:
                 assert fx.dial(mp,h,ep)==f'family={family.value} test'.encode(),h
-            print('PASS: DIRECT via shipped CN IP provider for 2 literal IPs + 2 non-listed domains via DNS (IPv4/IPv6), MATCH=REJECT, empty external routing table.')
+            for h in ('unlisted-v4.fixture.invalid','unlisted-v6.fixture.invalid'):
+                try:fx.dial(mp,h,ep)
+                except (AssertionError,EOFError,OSError):pass
+                else:raise AssertionError('unknown domain unexpectedly bypassed REJECT: '+h)
+            print('PASS: DIRECT via shipped CN IP provider for 2 literal IPs; 2 unknown domains preserve REJECT, empty external routing table.')
         finally:proc.terminate();proc.wait(5)
 if __name__=='__main__':main(*sys.argv[1:])

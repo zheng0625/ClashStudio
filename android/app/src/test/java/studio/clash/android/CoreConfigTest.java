@@ -21,7 +21,7 @@ public class CoreConfigTest {
                 for (boolean privateDns : new boolean[]{true, false}) {
                     JSONObject source = new JSONObject().put("dns", new JSONObject().put("enhanced-mode", mode)
                         .put("fake-ip-range6", "fd00::/64").put("ipv6-timeout", 1700));
-                    JSONObject settings = ProfileStore.defaults().put("ipv6", ipv6).put("dns_leak_prevention", privateDns);
+                    JSONObject settings = ProfileStore.defaults().put("ipv6", ipv6).put("ipv6_auto",false).put("dns_leak_prevention", privateDns);
                     JSONObject config = CoreConfig.prepare(source, settings, 17890), dns = config.getJSONObject("dns");
                     assertEquals(ipv6, config.getBoolean("ipv6")); assertEquals(ipv6, dns.getBoolean("ipv6"));
                     assertEquals(ipv6 && "fake-ip".equals(mode), dns.has("fake-ip-range6"));
@@ -36,6 +36,17 @@ public class CoreConfigTest {
         }
         assertEquals(1000, CoreConfig.prepare(new JSONObject(), ProfileStore.defaults(), 17890)
             .getJSONObject("dns").getInt("ipv6-timeout"));
+    }
+    @Test public void automaticDualStackHonorsProfileAndManualOverrides() throws Exception {
+        JSONObject source = new JSONObject().put("ipv6", false).put("dns", new JSONObject().put("ipv6", true));
+        JSONObject automatic = CoreConfig.prepare(source, ProfileStore.defaults(), 17890);
+        assertFalse(automatic.getBoolean("ipv6")); assertFalse(automatic.getJSONObject("dns").getBoolean("ipv6"));
+        source.put("ipv6", true).put("dns",new JSONObject().put("ipv6",false));
+        automatic = CoreConfig.prepare(source, ProfileStore.defaults(), 17890);
+        assertTrue(automatic.getBoolean("ipv6")); assertFalse(automatic.getJSONObject("dns").getBoolean("ipv6"));
+        assertFalse(automatic.getJSONObject("dns").has("fake-ip-range6"));
+        JSONObject manual = CoreConfig.prepare(source, ProfileStore.defaults().put("ipv6_auto",false).put("ipv6",true), 17890);
+        assertTrue(manual.getBoolean("ipv6")); assertTrue(manual.getJSONObject("dns").getBoolean("ipv6"));
     }
     @Test public void probeCacheTracksEffectiveDnsSettings() throws Exception {
         JSONObject source = new JSONObject("{\"proxies\":[],\"proxy-groups\":[],\"dns\":{\"nameserver\":[\"system\"]}}");
@@ -90,7 +101,7 @@ public class CoreConfigTest {
         assertTrue(source.getBoolean("allow-lan"));
     }
     @Test public void dnsOverrideAndIpv6AreAppliedTogether() throws Exception {
-        JSONObject settings = ProfileStore.defaults().put("ipv6", false);
+        JSONObject settings = ProfileStore.defaults().put("ipv6", false).put("ipv6_auto",false);
         settings.getJSONObject("dns_override").put("enabled", true).put("mode", "redir-host")
             .put("nameserver", new JSONArray().put("https://dns.example/dns-query")).put("bootstrap", new JSONArray().put("1.1.1.1"));
         JSONObject config = CoreConfig.prepare(new JSONObject(), settings, 19090), dns = config.getJSONObject("dns");

@@ -7,6 +7,7 @@ import java.util.*;
 
 /** Pure delay-probe rules shared by the running core and the on-demand probe core. */
 final class DelaySpec {
+    static final int MAX_CONCURRENT = 12;
     private static final Map<String,String> ENDPOINTS = new HashMap<>();
     static {
         ENDPOINTS.put("cloudflare", "https://cp.cloudflare.com/generate_204");

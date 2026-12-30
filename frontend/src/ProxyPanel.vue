@@ -22,6 +22,9 @@ watch(()=>props.profileId,()=>{
 },{immediate:true})
 const endpoint=ref(props.viewState?.endpoint||'cloudflare'), results=ref<Record<string,Entry>>({}), testing=ref(false), completed=ref(0), total=ref(0), inFlight=ref(0)
 let sequence=0
+const concurrencyOptions=computed(()=>props.compactOnly?[4,8,12]:[4,8,12,16])
+const concurrency=ref(props.compactOnly?8:12)
+watch(concurrencyOptions,options=>{if(!options.includes(concurrency.value))concurrency.value=props.compactOnly?8:12})
 const groups=computed(()=>Object.values(props.proxies).filter(p=>p.all&&(props.live||p.name!=='GLOBAL')))
 const search=ref(props.viewState?.search||''), availableOnly=ref(props.viewState?.availableOnly||false), sort=ref(props.viewState?.sort||'original'), view=ref(props.viewState?.view||'cards'), benchmarkOpen=ref(props.viewState?.benchmarkOpen||false)
 const compactView=computed(()=>props.compactOnly||view.value==='compact')
@@ -121,7 +124,7 @@ async function measure(names:string[]){
       completed.value++
     }
   }
-  await Promise.all(Array.from({length:Math.min(4,unique.length)},worker))
+  await Promise.all(Array.from({length:Math.min(concurrency.value,unique.length)},worker))
   if(run===sequence){testing.value=false;const passed=unique.filter(name=>results.value[name]?.status==='ok').length;emit('notice',t("测速完成：{0} 个可达，{1} 个未成功", [passed, unique.length-passed]))}
 }
 async function testAll(){if(testing.value){cancel();return}await measure(allNodes.value)}
@@ -142,8 +145,8 @@ onUnmounted(()=>{persistResults();clearTimeout(saveTimer);cancel()})
     <button v-if="!props.compactOnly" class="desk-btn node-view-toggle" :aria-pressed="view==='compact'" @click="view=view==='compact'?'cards':'compact'">{{ view==='compact'?t('卡片视图'):t('紧凑视图') }}</button>
   </div>
   <section v-if="props.benchmarkAvailable!==false" :class="['desk-card delay-toolbar',{'benchmark-open':benchmarkOpen}]">
-    <div><span class="desk-eyebrow">PROXY BENCHMARK</span><h2><Gauge :size="18"/>{{ t("节点延迟测速") }}</h2><p>{{ t("HTTP 延迟 · 单节点超时 5 秒 · 最多 4 个并发") }}</p></div>
-    <div class="delay-controls"><label :title="t('HTTP 延迟 · 单节点超时 5 秒 · 最多 4 个并发')">{{ t("检测地址") }}<select v-model="endpoint" :aria-label="t('检测地址')" :disabled="testing||inFlight>0"><option value="cloudflare">Cloudflare · HTTPS 204</option><option value="gstatic">Google · HTTPS 204</option></select></label><button v-if="!testing" class="desk-btn primary" :disabled="props.busy||inFlight>0||!allNodes.length" @click="measure(allNodes)"><Play :size="13"/>{{ inFlight>0?t("等待请求结束"):t("全部测速") }}</button><button v-else class="desk-btn" @click="cancel"><Square :size="12"/>{{ t("取消 {0}/{1}", [completed, total]) }}</button></div>
+    <div><span class="desk-eyebrow">PROXY BENCHMARK</span><h2><Gauge :size="18"/>{{ t("节点延迟测速") }}</h2><p>{{ t("HTTP 延迟 · 单节点超时 5 秒") }}</p></div>
+    <div class="delay-controls"><label :title="t('HTTP 延迟 · 单节点超时 5 秒')">{{ t("检测地址") }}<select v-model="endpoint" :aria-label="t('检测地址')" :disabled="testing||inFlight>0"><option value="cloudflare">Cloudflare · HTTPS 204</option><option value="gstatic">Google · HTTPS 204</option></select></label><label>{{ t("测速并发") }}<select v-model.number="concurrency" :aria-label="t('测速并发')" :disabled="testing||inFlight>0"><option v-for="n in concurrencyOptions" :key="n" :value="n">{{ n }}</option></select></label><button v-if="!testing" class="desk-btn primary" :disabled="props.busy||inFlight>0||!allNodes.length" @click="measure(allNodes)"><Play :size="13"/>{{ inFlight>0?t("等待请求结束"):t("全部测速") }}</button><button v-else class="desk-btn" @click="cancel"><Square :size="12"/>{{ t("取消 {0}/{1}", [completed, total]) }}</button></div>
     <div v-if="total" class="delay-progress"><span :style="{width:`${completed/total*100}%`}"></span></div>
   </section>
   <p v-if="props.benchmarkAvailable===false" class="page-caption">{{ t("节点选择会保存在手机中；代理内核接入后生效，测速暂未开放。") }}</p>

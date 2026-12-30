@@ -38,7 +38,7 @@ final class ProfileStore {
         pruneHot();
     }
     static JSONObject defaults() throws Exception {
-        return new JSONObject("{\"allow_lan\":false,\"ipv6\":true,\"cn_direct_enhanced\":false,\"dns_leak_prevention\":false,\"lan_auth\":false,\"mixed_port\":17890,\"lan_username\":\"\",\"lan_password\":\"\",\"dns_override\":{\"enabled\":false,\"mode\":\"fake-ip\",\"nameserver\":[],\"fallback\":[],\"bootstrap\":[],\"proxy_nameserver\":[],\"fake_ip_filter\":[]}}");
+        return new JSONObject("{\"allow_lan\":false,\"ipv6\":true,\"ipv6_auto\":true,\"cn_direct_enhanced\":false,\"dns_leak_prevention\":false,\"lan_auth\":false,\"mixed_port\":17890,\"lan_username\":\"\",\"lan_password\":\"\",\"dns_override\":{\"enabled\":false,\"mode\":\"fake-ip\",\"nameserver\":[],\"fallback\":[],\"bootstrap\":[],\"proxy_nameserver\":[],\"fake_ip_filter\":[]}}");
     }
     private JSONObject hotState() throws Exception {
         JSONObject choices = new JSONObject();
@@ -228,10 +228,11 @@ final class ProfileStore {
         }
         return result;
     }
-    synchronized JSONObject settings() throws Exception { return ConfigEngine.copy(state.getJSONObject("settings")); }
+    synchronized JSONObject settings() throws Exception { JSONObject value=ConfigEngine.copy(state.getJSONObject("settings")); if(!value.has("ipv6_auto")) value.put("ipv6_auto",!value.has("ipv6")); return value; }
     synchronized void saveSettings(JSONObject body) throws Exception {
         int port = body.getInt("mixed_port"); if (port < 1024 || port > 65535) throw new Failure(422, "端口必须为 1024–65535 之间的整数");
         JSONObject nextSettings = defaults();
+        if(!body.has("ipv6_auto") && body.has("ipv6")) nextSettings.put("ipv6_auto",false);
         for (String key : ConfigEngine.keys(nextSettings)) if (body.has(key)) nextSettings.put(key, body.get(key));
         JSONObject dns = nextSettings.getJSONObject("dns_override");
         if (!Arrays.asList("fake-ip", "redir-host").contains(dns.getString("mode"))) throw new Failure(422, "DNS 模式无效");

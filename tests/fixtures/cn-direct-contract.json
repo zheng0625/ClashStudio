@@ -10,7 +10,7 @@
     "DOMAIN-SUFFIX,googleapis.cn,Proxy",
     "GEOIP,CN,DIRECT,no-resolve",
     "RULE-SET,ClashStudio-CN-geosite_,DIRECT",
-    "RULE-SET,ClashStudio-CN-geoip,DIRECT",
+    "RULE-SET,ClashStudio-CN-geoip,DIRECT,no-resolve",
     "MATCH,Proxy"
   ]
 }

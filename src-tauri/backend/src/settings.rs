@@ -85,12 +85,38 @@ impl Settings {
     }
     pub fn load(path: &Path) -> Result<Self> {
         if path.exists() {
-            Self::parse(util::read_json(path)?)
+            let mut raw: Value = util::read_json(path)?;
+            let sidecar = Self::extension_path(path);
+            let migrated = raw.get("cn_direct_enhanced").is_some();
+            if sidecar.exists() {
+                let ext: Value = util::read_json(&sidecar)?;
+                raw["cn_direct_enhanced"] = ext["cn_direct_enhanced"].clone();
+            }
+            let settings = Self::parse(raw)?;
+            if migrated { settings.save(path)?; }
+            Ok(settings)
         } else {
             let defaults = Self::default();
-            util::write_json(path, &defaults)?;
+            defaults.save(path)?;
             Ok(defaults)
         }
+    }
+    fn extension_path(path: &Path) -> std::path::PathBuf {
+        path.with_file_name("client-settings-v161.json")
+    }
+    /// Keep old strict-deserialization settings file free of new fields even when enabled.
+    pub fn save(&self, path: &Path) -> Result<()> {
+        let sidecar = Self::extension_path(path);
+        let previous = std::fs::read(&sidecar).ok();
+        let mut base = serde_json::to_value(self)?;
+        base.as_object_mut().unwrap().remove("cn_direct_enhanced");
+        util::write_json(&sidecar, &json!({"cn_direct_enhanced": self.cn_direct_enhanced}))?;
+        if let Err(err) = util::write_json(path, &base) {
+            if let Some(bytes) = previous { util::atomic(&sidecar, &bytes)?; }
+            else { let _ = std::fs::remove_file(&sidecar); }
+            return Err(err);
+        }
+        Ok(())
     }
     pub fn effective_ipv6(&self, config: &Value) -> (bool, bool) {
         if !self.ipv6_auto {
@@ -259,7 +285,7 @@ pub fn prepare(
         protect_dns(&mut config, &mut dns, ipv6);
     }
     if settings.cn_direct_enhanced {
-        crate::cn_direct::apply(&mut config,&mut dns,mode=="rule"&&!settings.dns_leak_prevention&&!settings.dns_override.enabled)?;
+        crate::cn_direct::apply(&mut config)?;
     }
     config["dns"] = dns;
     for (key,value) in json!({"mixed-port":port,"bind-address":if settings.allow_lan{"*"}else{"127.0.0.1"},"allow-lan":settings.allow_lan,"geo-auto-update":false,"ipv6":ipv6,"mode":mode,"find-process-mode":"always","tun":{"enable":false},"external-controller":format!("127.0.0.1:{controller}"),"secret":secret}).as_object().unwrap(){config[key]=value.clone();}
@@ -428,5 +454,30 @@ fn protect_dns(config: &mut Value, dns: &mut Value, ipv6: bool) {
                 servers.retain(|s| !s.as_str().is_some_and(|v| v.contains('[') || v.parse::<std::net::Ipv6Addr>().is_ok()));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod persistence_tests {
+    use super::*;
+    #[test]
+    fn cn_toggle_stays_out_of_legacy_settings_and_survives_reload() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("client-settings.json");
+        let mut settings = Settings::load(&path).unwrap();
+        for enabled in [false, true, false] {
+            settings.cn_direct_enhanced = enabled;
+            settings.save(&path).unwrap();
+            let legacy = util::read_json(&path).unwrap();
+            assert!(legacy.get("cn_direct_enhanced").is_none());
+            assert_eq!(Settings::load(&path).unwrap().cn_direct_enhanced, enabled);
+            assert_eq!(Settings::parse(legacy).unwrap().cn_direct_enhanced, false);
+        }
+        let mut old_candidate = serde_json::to_value(&settings).unwrap();
+        old_candidate["cn_direct_enhanced"] = json!(true);
+        std::fs::remove_file(Settings::extension_path(&path)).unwrap();
+        util::write_json(&path, &old_candidate).unwrap();
+        assert!(Settings::load(&path).unwrap().cn_direct_enhanced);
+        assert!(util::read_json(&path).unwrap().get("cn_direct_enhanced").is_none());
     }
 }

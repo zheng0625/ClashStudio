@@ -242,7 +242,7 @@ final class CoreRuntime {
         request.operation.phase("establishing-vpn");
         LifecycleFaults.pause(context, "before-tunnel");
         checkActivation();
-        owner.establishTunnel(core, settings.optBoolean("ipv6", true), this::checkActivation);
+        owner.establishTunnel(core, config.getBoolean("ipv6"), this::checkActivation);
         checkActivation();
         if (!lastError.isEmpty()) throw new ProfileStore.Failure(422, lastError);
         if (api.store.get(profile.getString("id")).getInt("revision") != profile.getInt("revision") || api.routing.revision() != preview.getInt("workspace_revision")) throw new ProfileStore.Failure(409, "启动期间配置已改变");
@@ -365,6 +365,7 @@ final class CoreRuntime {
     }
 
     /** HTTP delay probes: live against the running VPN core, else an on-demand loopback probe core. */
+    private final java.util.Set<String> activeProbes = java.util.concurrent.ConcurrentHashMap.newKeySet();
     JSONObject delay(JSONObject body) throws Exception {
         if (!available()) throw new ProfileStore.Failure(503, "此构建需要 ARM64 安卓设备");
         final String name = body.getString("name");
@@ -372,7 +373,9 @@ final class CoreRuntime {
         final String endpoint = body.optString("endpoint", "cloudflare");
         final String url = DelaySpec.url(endpoint);
         final int timeoutMs = DelaySpec.timeout(body.optInt("timeout_ms", 5000));
-        if (probing.incrementAndGet() > 4) { probing.decrementAndGet(); throw new ProfileStore.Failure(429, "已有四个节点正在测速，请稍后重试"); }
+        final String key = new JSONArray().put(body.optString("profile_id", "")).put(body.optInt("profile_revision",-1)).put(body.optInt("workspace_revision",1)).put(name).put(endpoint).toString();
+        if (!activeProbes.add(key)) throw new ProfileStore.Failure(429, "该节点已在测速，请稍后重试");
+        if (probing.incrementAndGet() > DelaySpec.MAX_CONCURRENT) { probing.decrementAndGet(); activeProbes.remove(key); throw new ProfileStore.Failure(429, "已有 12 个节点正在测速，请稍后重试"); }
         try {
             final String profileId = body.optString("profile_id", "");
             final int revision = body.optInt("profile_revision", -1);
@@ -386,7 +389,7 @@ final class CoreRuntime {
         } catch (ExecutionException error) {
             if (error.getCause() instanceof Exception) throw (Exception)error.getCause();
             throw error;
-        } finally { probing.decrementAndGet(); }
+        } finally { probing.decrementAndGet(); activeProbes.remove(key); }
     }
     private static final class DelayTask {
         final int generation;
@@ -425,6 +428,7 @@ final class CoreRuntime {
         if (!probeKey.isEmpty() && probeKey.equals(key)) { touchProbe(); return; }
         abandonProbe();
         load();
+        // DelaySpec strips rules for probe core; do not modify actual route or DNS policy.
         configureSystemDns(probe, settings);
         int port;
         try (java.net.ServerSocket socket = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))) { port = socket.getLocalPort(); }

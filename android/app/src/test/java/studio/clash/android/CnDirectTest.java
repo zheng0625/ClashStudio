@@ -11,7 +11,7 @@ public class CnDirectTest {
         JSONObject pref=ProfileStore.defaults().put("cn_direct_enhanced",true);
         JSONObject c=CoreConfig.prepare(source,pref,17890);assertEquals(f.getJSONArray("after").toString(),c.getJSONArray("rules").toString());
         assertEquals(f.getJSONArray("before").toString(),source.getJSONArray("rules").toString());
-        assertEquals("system",c.getJSONObject("dns").getJSONArray("direct-nameserver").getString(0));assertTrue(c.getJSONObject("dns").getBoolean("direct-nameserver-follow-policy"));
+        assertFalse(c.getJSONObject("dns").has("direct-nameserver")); assertEquals("system",c.getJSONObject("dns").getJSONObject("nameserver-policy").getJSONArray("+.cn").getString(0));
         assertEquals("studio-cn/geosite.mrs",c.getJSONObject("rule-providers").getJSONObject("ClashStudio-CN-geosite_").getString("path"));
         assertTrue(c.getJSONObject("rule-providers").getJSONObject("ClashStudio-CN-geosite").getString("path").startsWith("providers/"));
         assertFalse(CoreConfig.prepare(source,ConfigEngine.copy(pref).put("dns_leak_prevention",true),17890).getJSONObject("dns").getBoolean("direct-nameserver-follow-policy"));
