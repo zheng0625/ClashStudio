@@ -370,3 +370,50 @@ test('probe concurrency defaults and bounds, dedupe, failures and cancellation o
     assert.equal(calls,12);
   }finally{panel.dispose()}
 });
+
+// Mount the real strategy-group template with Vue's renderer, rather than
+// checking only script refs. Shared nodes must have independent DOM instances.
+test('all strategy groups render the final latency of shared nodes',async()=>{
+  const props=Vue.reactive(proxyProps(proxyFixture(3,4)))
+  const pending=new Map()
+  const panel=setup('ProxyPanel.vue',props,async(path,method,body)=>{
+    assert.equal(path,'/api/client/runtime/delay')
+    return new Promise(resolve=>pending.set(body.name,resolve))
+  },'props,emit,visibleGroups,compactView,isCollapsed,fold,leaves,groupPage,groupLimit,groupPageCount,groupPageIndex,moveGroupPage,isNode,results,color,label,testing,inFlight,foldAll,testAll,t')
+  const {descriptor}=parse(fs.readFileSync(path.join(root,'ProxyPanel.vue'),'utf8'))
+  const groupTemplate=descriptor.template.content.match(/<section v-for="\{group,names\} in visibleGroups"[\s\S]*?<\/section>/)[0]
+  const element=(tag,text='')=>({tag,text,children:[],props:{},parent:null})
+  const remove=node=>{if(node.parent){const list=node.parent.children,index=list.indexOf(node);if(index>=0)list.splice(index,1);node.parent=null}}
+  const renderer=Vue.createRenderer({
+    createElement:tag=>element(tag),createText:text=>element('#text',text),createComment:text=>element('#comment',text),
+    insert(node,parent,anchor=null){remove(node);const index=anchor?parent.children.indexOf(anchor):-1;parent.children.splice(index<0?parent.children.length:index,0,node);node.parent=parent},
+    remove,patchProp(node,key,previous,value){node.props[key]=value},
+    setText(node,text){node.text=text},setElementText(node,text){for(const child of node.children)child.parent=null;node.children=[];node.text=text},
+    parentNode:node=>node.parent,nextSibling:node=>node.parent?.children[node.parent.children.indexOf(node)+1]||null
+  })
+  const icon={render:()=>null}
+  const rootElement=element('root')
+  const compiled=require('vue/compiler-sfc').compileTemplate({source:'<div>'+groupTemplate+'</div>',filename:'ProxyPanel.vue',id:'proxy-test',compilerOptions:{isTS:true}})
+  assert.deepEqual(compiled.errors,[])
+  const exports={}
+  vm.runInNewContext(ts.transpileModule(compiled.code,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,{exports,require})
+  const app=renderer.createApp({components:{ChevronDown:icon,Activity:icon,Loader2:icon,Check:icon,Gauge:icon},
+    setup:()=>panel,render:exports.render})
+  function find(node,className){
+    return [...(String(node.props.class||'').split(/\s+/).includes(className)?[node]:[]),...node.children.flatMap(child=>find(child,className))]
+  }
+  const textContent=node=>node.text+node.children.filter(child=>child.tag!=='#comment').map(textContent).join('')
+  const labels=()=>find(rootElement,'proxy-group').map(group=>find(group,'node-delay').map(textContent))
+  try{
+    panel.foldAll(false);app.mount(rootElement)
+    const run=panel.testAll();await Vue.nextTick()
+    assert.equal(pending.size,4)
+    for(const [i,[name,resolve]] of [...pending].entries()){
+      resolve({status:'ok',delay_ms:25+i,checked_at:'2026-12-31T00:00:00Z'})
+      await tick();await Vue.nextTick()
+    }
+    await run;await Vue.nextTick()
+    assert.equal(panel.testing.value,false)
+    assert.deepEqual(labels(),Array.from({length:3},()=>['25 ms','26 ms','27 ms','28 ms']))
+  }finally{app.unmount();panel.dispose()}
+})
