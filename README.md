@@ -5,6 +5,18 @@
 
 Clash Studio 是一款面向 Windows、Linux 和 Android 的开源 Mihomo 客户端。我们希望通过直观的界面与模块化管理，让复杂的网络配置变得简单，让每一条流量都有明确的去向。
 
+## 1.7 界面预览
+
+**Windows / Linux 桌面端 · 概览与分流**
+
+<p align="center"><img src="docs/images/v1.7/windows-home-preview.png" width="49%" alt="桌面端概览"><img src="docs/images/v1.7/windows-routing-preview.png" width="49%" alt="桌面端分流管理"></p>
+
+**Android · 概览与代理**
+
+<p align="center"><img src="docs/images/v1.7/android-home.png" width="260" alt="Android 概览">&nbsp;&nbsp;<img src="docs/images/v1.7/android-proxies.png" width="260" alt="Android 代理策略组"></p>
+
+以上为 1.7 界面设计预览，使用示例数据；Android 图片来自 HTML 模拟页，并非原生 APK 实拍。
+
 ## 精准分流，自由组合
 
 - 按域名、应用进程、IP 与网段等条件匹配流量，为各模块配置策略组或出口；具体匹配能力取决于平台与内核。

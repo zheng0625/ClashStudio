@@ -5,6 +5,18 @@
 
 Clash Studio is an open-source Mihomo client for Windows, Linux and Android. We aim to make complex network configurations easier to manage through a clear interface and reusable modules, giving each traffic flow an explicit destination.
 
+## 1.7 interface preview
+
+**Windows / Linux desktop · Overview and routing**
+
+<p align="center"><img src="docs/images/v1.7/windows-home-preview.png" width="49%" alt="Desktop overview"><img src="docs/images/v1.7/windows-routing-preview.png" width="49%" alt="Desktop routing management"></p>
+
+**Android · Overview and proxies**
+
+<p align="center"><img src="docs/images/v1.7/android-home.png" width="260" alt="Android overview">&nbsp;&nbsp;<img src="docs/images/v1.7/android-proxies.png" width="260" alt="Android proxy groups"></p>
+
+These 1.7 design previews use sample data. Android images are captured from the HTML mockup, not from the native APK.
+
 ## Precise routing, freely combined
 
 - Match traffic by domain, application process, IP or subnet, and assign policy groups or exits to routing modules. Available matching capabilities depend on the platform and core.
