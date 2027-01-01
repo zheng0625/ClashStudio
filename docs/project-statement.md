@@ -1,37 +1,31 @@
 # 项目声明
 
-Clash Studio 是面向 Windows、Linux 和 Android 的独立开源 Mihomo 客户端。项目以可视化订阅编辑、模块化管理和精准分流为核心，让源订阅、个人修改与实际运行配置形成可检查的工作流程。
+Clash Studio 是面向 Windows、Linux 与 Android 的独立开源 Mihomo 客户端。项目以可视化订阅编辑、可复用规则模块和精准分流为核心，通过清晰的界面管理复杂配置，并核对运行中的真实连接信息。
 
 ## 项目定位
 
-通过域名、进程、IP 网段等条件，为被内核接管的流量选择策略组或出口，并通过连接列表中的规则命中和流量数据核对配置。桌面端提供模块组合、规则排序和出口审查；Android 端以订阅管理、配置编辑、节点选择和 VPN 接管为主，各平台能力以实际界面和平台说明为准。
+通过域名、进程、IP 等条件为内核接管的流量选择策略组与出口，在连接列表中查看实际命中的规则和策略链。桌面端提供模块组合、订阅管理与连接统计；Android 原生界面以订阅管理、配置编辑、策略选择和 VPN 接管为主。各平台功能与权限要求以实际发行包为准。
 
-界面采用 Liquid Glass 风格的层次、悬浮 Dock 与统一卡片布局，配色及照片背景可按个人习惯调整。视觉设计服务于配置管理和日常使用，项目名称、图形界面与功能实现不代表任何上游项目的官方产品。
+1.7 桌面界面采用冰川蓝色彩、16:10 默认窗口、侧栏及统一卡片布局；Android 采用 Kotlin / Jetpack Compose 原生界面。设计旨在降低信息密度及操作成本，不代表与其他客户端有官方关系。
 
-## 版本与平台
+## 发行与平台
 
-1.0 为正式版迭代起点，构建版本统一为 `1.0.0`。本次提供 Windows x64 便携版及安装版、Linux x64 包、Android arm64-v8a APK。Linux 以 Ubuntu 22.04 为构建基线；Android 最低支持 Android 8.0。其他系统和架构尚未提供本次发行包。
+当前发行线为 1.7，提供 Windows x64 安装及便携、Linux x64 便携与 Android arm64-v8a APK。桌面构建内部采用语义版本 1.7.0；Android 正式版本名为 1.7。Linux 以 Ubuntu 22.04 x64 为基础环境，Android 最低支持 Android 8.0。下载、构建及变更以 [发行页](https://github.com/zheng0625/ClashStudio/releases/latest)、[更新日志](../CHANGELOG.md) 和 [构建说明](../BUILDING.md) 为准。各平台并非功能完全对等。
 
-正式版标识说明版本阶段，不代表所有设备、网络与订阅组合均已验收。已执行的构建、自动检查及未覆盖范围见 [1.0 验证说明](validation-1.0.md)。Windows 安装包未签名；Android 使用独立正式签名，旧调试版需先导出配置、卸载后再安装，详见 [Android 签名说明](android-release-signing.md)。
+Windows 安装包使用系统 WebView2，Linux 需要 GTK / WebKit；Android 正式包有独立签名，旧调试包升级前需要先检查签名并导出配置。详见 [Android 发行签名](android-release-signing.md) 与 [Linux 使用指南](linux-preview.md)。
 
-## 数据与网络行为
+## 数据、网络与使用边界
 
-源订阅、个人修改、模块组合和运行配置分别管理；未发布草稿不会直接成为运行配置。订阅链接、节点凭据和配置文件可能包含敏感信息，分享配置、日志或问题截图前应自行脱敏。示例与项目截图使用演示配置。
+源订阅、本地编辑、模块组合和运行配置分层处理。订阅链接、节点凭据、日志及截图可能包含隐私，分享前请检查并清除个人信息。未保存的草稿不应直接变为正在运行的配置。
 
-本机保存配置并不意味着全程离线。订阅导入与刷新、节点测速、IP 与归属地查询、GeoData 更新以及订阅引用的远程规则或服务，会按相应功能访问外部网络。开启代理或 VPN 后，相关流量按用户配置由所选出口处理。
+本地配置并不意味着完全离线。订阅下载与刷新、节点测速、IP 信息或地区查询、GeoData 更新及用户配置的远程资源均可能按需访问外部网络。系统代理与 VPN 接管根据用户和操作系统选择启用。
 
-## 功能边界
+精准分流依赖流量接管范围、规则顺序、进程识别、内核支持和网络环境。严格检查只核对当前可见配置关系，不保证固定出口 IP、所有环境下无泄漏，不提供内核退出后的防火墙级断网保护，也不能替代用户的网络风险判断。项目不提供代理服务、节点账号或可用订阅；用户自行选择合法的网络服务。
 
-精准分流依赖流量是否被接管、进程信息是否可识别、规则顺序和内核支持。桌面系统代理与 TUN、Android VPN 的覆盖范围和权限要求不同；不能以某个平台的能力推断其他平台具备相同能力。
+## 开源、归属与许可
 
-严格出口审查用于检查当前可见的配置关系，不保证固定公网 IP，不构成匿名性承诺，也不提供内核退出后的防火墙断网保护。桌面登录自启仅启动应用，网络接管仍需主动启动内核。
+项目由 [zheng0625](https://github.com/zheng0625) 维护。订阅编辑基础参考 [Clash Subscription Studio](https://github.com/zheng0625/clash-subscription-studio)。代理内核来自 [Mihomo](https://github.com/MetaCubeX/mihomo)，桌面端使用 Rust、Tauri、Vue 等技术，Android 使用 Kotlin、Jetpack Compose 和 libmihomo-android。感谢上述项目及贡献者。
 
-项目不提供代理服务、节点账号或可用订阅，用户需自行配置服务来源。
+Clash Studio 与 Clash、Mihomo、Clash Verge Rev、Tauri 等项目无官方隶属或背书关系。名称、商标及相关权利归各权利人所有。
 
-## 来源、许可与致谢
-
-订阅编辑能力复用 [Clash Subscription Studio](https://github.com/zheng0625/clash-subscription-studio) 的源码与设计基础；代理能力来自 [Mihomo](https://github.com/MetaCubeX/mihomo)。桌面采用 Tauri、Vue 与 Python 等组件；Android 集成 libmihomo-android 及相应依赖。感谢所有上游项目及贡献者。
-
-Clash Studio 与 Clash、Mihomo、Tauri、Clash Verge Rev 等项目不存在官方隶属或背书关系。相关名称、商标、组件和数据的权利归各自权利人所有。Liquid Glass 为界面风格描述。
-
-项目代码采用 **GPL-3.0-only**，见 [LICENSE](../LICENSE)。第三方组件和数据库保留各自许可，来源与许可文件见 [第三方声明](../THIRD_PARTY_NOTICES.md) 及 `licenses/`。分发时应保留许可、来源记录及适用的对应源码；软件按许可证约定提供，不附加可用性或网络效果保证。
+项目代码采用 [GPL-3.0-only](../LICENSE)。第三方组件与数据库保留各自许可，参见 [第三方声明](../THIRD_PARTY_NOTICES.md) 和 licenses/。发布时遵守许可证、署名及相应源码义务；软件按现状提供，不作任何明示或默示担保。

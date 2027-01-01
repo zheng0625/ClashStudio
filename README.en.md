@@ -1,92 +1,47 @@
 <p align="center"><img src="frontend/src/assets/brand.svg" width="84" alt="Clash Studio"></p>
 <h1 align="center">Clash Studio</h1>
-<p align="center">Project maintenance and code contributions: <a href="https://github.com/zheng0625">zheng0625</a></p>
-<p align="center">Precise routing. Thoughtful desktop design.</p>
-<p align="center"><a href="https://github.com/zheng0625/Clash-Studio/releases/tag/v1.5">Download for Windows / Linux / Android</a> · <a href="README.md">简体中文</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="LICENSE">GPL-3.0</a></p>
+<p align="center"><strong>Precise routing, effortless connections.</strong></p>
+<p align="center"><a href="https://github.com/zheng0625/ClashStudio/releases/latest">Download the latest release</a> · <a href="README.md">简体中文</a> · <a href="docs/project-statement.md">Project statement</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="LICENSE">GPL-3.0</a></p>
 
-**Clash Studio is a Windows / Linux Mihomo desktop client focused on subscription management, reusable routing modules and precise routing.**
+Clash Studio is an open-source Mihomo client for Windows, Linux and Android. We aim to make complex network configurations easier to manage through a clear interface and reusable modules, giving each traffic flow an explicit destination.
 
-Import a subscription and route domains, processes and IP subnets through selected groups and exits.
+## Precise routing, freely combined
 
-![Clash Studio 0.5.17 overview using a demo configuration; public IP lookup disabled](docs/screenshots/overview.png)
+- Match traffic by domain, application process, IP or subnet, and assign policy groups or exits to routing modules. Available matching capabilities depend on the platform and core.
+- Organize desktop routing rules into reusable modules while preserving the original subscription and local edits. Adjust priorities, enablement and exits independently.
+- Check visible rule relationships before applying a configuration, and inspect the actual matched rule, policy chain and exit in Mihomo's connection list.
+- Import, edit, refresh and organize your own subscriptions without repeatedly rewriting an entire configuration.
 
-## Precise routing comes first
+Precise routing depends on capture scope, rule order, process identification and network conditions. It does not guarantee a fixed exit IP, leak-free operation in every environment, or firewall-level network blocking after the core exits.
 
-- Match domains, domain suffixes, process names, process paths, and IPv4 / IPv6 subnets.
-- Assign each module a group or exit; reuse, enable and order modules across subscription plans. Module rules precede source subscription rules.
-- Inspect visible nested exit chains in strict mode, rejecting reachable DIRECT exits, missing or cyclic references, and dynamic members that cannot be fully inspected.
-- Check actual Mihomo rule matches, chains and traffic in the connection view.
+## An all-new 1.7 interface
 
-![Reusable routing modules](docs/screenshots/routing-modules.png)
+- **Desktop:** Glacier-blue colors, a default 16:10 window, side navigation and a consistent card layout, with redesigned home, proxy groups, subscriptions, connections and settings.
+- **Android:** Native Kotlin / Jetpack Compose home, proxy, subscription, connection and settings experiences, replacing the legacy WebView-based home.
+- Focus on relevant information first, with advanced controls revealed as needed. Each platform retains its own system capability boundaries.
 
-Precision applies to traffic captured by the core with identifiable matching conditions. Coverage depends on system proxy / TUN, process recognition and network conditions. Strict checks do not guarantee a fixed public IP. There is currently no firewall kill switch after the core exits.
+## Performance and experience
 
-## On-device checks: routing and DNS leak prevention
+The native Rust desktop backend works with Mihomo and retrieves proxy, connection and statistics data on demand. Background windows, traffic sampling and probe status have been optimized. Android uses a native UI and a dedicated VPN service flow. These changes reduce unnecessary background activity; real memory usage, latency and stability vary with devices and network conditions.
 
-These three IPLeak screenshots were supplied by the user, who confirmed the test states. Images are cropped; opaque blocks cover IP addresses, DNS server addresses and mDNS host identifiers. Reported locations, providers and detection counts remain visible.
+## Platform support
 
-| Test state | Public IP / WebRTC | DNS results |
+Download the appropriate architecture from [GitHub Releases](https://github.com/zheng0625/ClashStudio/releases/latest) and verify the published SHA-256 checksum.
+
+| Platform | Package | Requirements |
 | --- | --- | --- |
-| Proxy off | China Unicom exit; IPv4 and IPv6 detected; WebRTC shows the local ISP public IP | Page reports 19 servers and 37 tests; visible entries are domestic ISP servers |
-| TUN on, DNS leak prevention off | Both show Singapore exits; IPv6 test unreachable | Page reports 23 servers and 5 tests; visible entries mix China Unicom and Singapore servers |
-| DNS leak prevention on / routing result example | Both show Singapore exits; IPv6 test unreachable | Page reports 12 servers and 7 tests; all listed DNS servers are labeled Singapore / Amazon |
+| Windows x64 | EXE installer, portable ZIP | Requires system WebView2 Runtime; extract the portable package and launch ClashStudio.exe |
+| Linux x64 | Portable tar.gz | Ubuntu 22.04 x64 baseline; requires GTK / WebKit; extract and run Start.sh |
+| Android arm64-v8a | Signed APK | Android 8.0 or newer; update a previously signed release with the same certificate; export settings and check signatures for old debug builds |
 
-**Proxy off — local network baseline.** Public IP, WebRTC and visible DNS entries identify the local ISP.
+See the [Linux guide](docs/linux-preview.md) for system proxy and TUN permissions, and the [Android signing guide](docs/android-release-signing.md). Windows installed data defaults to the user's local app directory, portable data lives in adjacent data/, and Android uses private app storage. Export important configurations before an upgrade.
 
-![Proxy off: local ISP public exit and DNS results; addresses redacted](docs/screenshots/ipleak-no-proxy.png)
+Clash Studio does not provide working subscriptions, proxy accounts or proxy servers. Subscription refreshes, latency tests, IP information and rule-data updates may access external networks as directed by user configuration and actions.
 
-**TUN on, protection off — a proxy exit alone does not establish DNS protection.** Web access and WebRTC show Singapore, while the DNS list still includes China Unicom servers.
+## Open and independent
 
-![TUN on, DNS leak prevention off: Singapore exit with mixed domestic and overseas DNS entries; addresses redacted](docs/screenshots/ipleak-tun-dns-off.png)
+Maintained by [zheng0625](https://github.com/zheng0625), Clash Studio is independent of Clash, Mihomo, Clash Verge Rev, Tauri and similar projects. Its subscription editor builds on [Clash Subscription Studio](https://github.com/zheng0625/clash-subscription-studio). Thanks to [Mihomo](https://github.com/MetaCubeX/mihomo), Tauri, Vue, Android and libmihomo-android and their contributors.
 
-**Protection on — no local ISP DNS appears in this capture.** The tester also supplied this image as an exit result example for precise routing. Web access and WebRTC show Singapore; every listed DNS server is labeled Singapore / Amazon. Web access and WebRTC use different IP addresses. Verify the actual routing rule and chain in Clash Studio's connection view.
+Project source is licensed under [GPL-3.0-only](LICENSE); dependencies and datasets retain their own licenses. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and licenses/. Software is provided as is, without promises about proxy services, connectivity or all platform/configuration combinations.
 
-![DNS leak prevention on and routing exit example: Singapore exits and DNS entries; addresses redacted](docs/screenshots/ipleak-tun-dns-on-routing.png)
-
-These are observations at capture time. Test counts differ, so server counts are not a performance metric. OS, application version and browser secure DNS settings were not supplied. An unreachable IPv6 test does not validate every IPv6 scenario. Protection covers DNS handled by the core, with explicit domestic DNS exceptions for node domains and direct exits; these captures do not establish leak prevention for every application or network.
-
-## A considered desktop interface
-
-- Liquid Glass inspired layers, rounded cards and a floating Dock organize the workspace.
-- Desktop light and dark modes follow the system.
-- Immediate node feedback, coalesced rapid clicks and less repeated rendering. Select manual nodes before starting the main core.
-- Simplified Chinese / English, system language following, lazy page loading and parallel desktop / backend startup.
-
-## Subscription management
-
-Import a URL or YAML file. Refresh a local profile by choosing a replacement file. Manual node choices are stored per subscription and restored on the next start. Automatic groups retain automatic routing.
-
-## Desktop features
-
-Version 1.4 uses a native Rust backend for subscriptions, SQLite, configuration, core lifecycle, probes, monitoring, GeoData, LAN sharing and platform integration. The desktop and recovery entry points do not start Python; new packages omit the interpreter and Python helper compatibility mode. See [migration and validation notes](docs/rust-backend-migration.md); the user confirmed on-device feature and UI testing on Linux, Windows and Android.
-
-The current desktop source saves published profiles to `subscriptions/<profile-id>.yaml` inside the data directory, syncing imports, refreshes, published edits and history restores. Existing profiles receive missing YAML files on startup. The Profiles page opens this folder. Portable builds use `data/` beside the executable; Windows installations use `%LOCALAPPDATA%\ClashStudio`. Reimport externally edited YAML to use those changes. Back up the complete data directory after exiting to retain source profiles, edits, history and routing settings as well.
-
-Windows supports system proxy and TUN with an on-demand administrator helper. The current desktop source embeds the native helper in the same EXE: UAC starts a separate background process without Python or a WebView, while the main interface keeps normal privileges. The main local service also runs from the same executable, without a Python runtime. The old Python implementation is retained as a development regression reference. See the 1.4 changelog for build and device validation scope. Linux supports GNOME system proxy and TUN with graphical authorization for the bundled core. Both include tray integration, desktop startup preferences, HTTP delay testing, traffic and connections, LAN proxy settings, IPv6, DNS overrides and GeoData updates. Login startup launches the application without automatically starting a subscription core.
-
-## Download 1.4
-
-Current version: **1.5** (application version `1.5.0`), integrating the native Rust desktop backend, Linux PSS memory reporting, compact desktop layouts and Android themed menus, search and background previews. TUN strict mode and DNS leak prevention remain available. See the [changelog](CHANGELOG.md) for validation boundaries.
-
-| Package | Download | Application data |
-| --- | --- | --- |
-| Windows x64 portable | [ZIP](https://github.com/zheng0625/Clash-Studio/releases/download/v1.5/ClashStudio-1.5-portable-windows-x64.zip) | Adjacent `data/` |
-| Windows x64 installer | [EXE](https://github.com/zheng0625/Clash-Studio/releases/download/v1.5/ClashStudio-1.5-setup-windows-x64.exe) | `%LOCALAPPDATA%\ClashStudio` |
-| Android arm64-v8a | [APK](https://github.com/zheng0625/Clash-Studio/releases/download/v1.5/ClashStudio-1.5-android-arm64-v8a.apk) | App private storage; export settings and uninstall the old debug build first |
-| Linux x64 | [tar.gz](https://github.com/zheng0625/Clash-Studio/releases/download/v1.5/ClashStudio-1.5-linux-x64.tar.gz) | Adjacent `data/`, or `--data-dir` |
-
-Extract the entire Windows ZIP and run `ClashStudio.exe`, or use the installer. On Linux, extract and run `./Start.sh`. The Linux package uses an Ubuntu 22.04 x64 baseline . See the [Linux guide](docs/linux-preview.md).
-
-Version 1.4 desktop packages bundle the native Rust backend, Mihomo v1.19.33 and four base databases, without a Python interpreter; Windows also includes Wintun. Windows requires system WebView2; Linux requires desktop GTK / WebKit libraries. No development tools are required. Remote providers / rule sets referenced by subscriptions still need network access. No proxy service or usable subscription is provided.
-
-Version 1.4 includes Windows, Linux and Android packages. The user confirmed on-device feature and UI testing on all three platforms; build and automated checks are recorded in the release BUILD-REPORT-1.4.json. Validation on these devices does not cover every system and network. Windows packages are unsigned. Exit the old version and back up data before upgrading; portable and installed data locations differ.
-
-## Source and license
-
-Current source: Tauri 2 / native Rust service + Vue 3 / TypeScript / Vite + Mihomo. Python remains a development and differential-testing tool. See [BUILDING.md](BUILDING.md). Releases include corresponding application source, upstream Mihomo source and SHA-256 checksums. Personal data, subscriptions, binary cores and local toolchains are excluded from the repository.
-
-Project code: **GPL-3.0-only**, see [LICENSE](LICENSE). Dependencies and datasets retain their respective licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Software is provided without warranty. This independent community project is not an official release of Tauri, Clash, Mihomo or Clash Verge Rev.
-
-Thanks to Clash Subscription Studio, Tauri, Clash / Dreamacro and contributors, Mihomo / MetaCubeX, Clash Verge Rev, Vue, Vite, Lucide, Python, FastAPI, WireGuard / Wintun, meta-rules-dat, Loyalsoldier, v2fly, MaxMind and other upstream contributors.
-
-See the [project statement](docs/project-statement.md) for scope, upstream attribution, privacy and platform limits.
+For development and corresponding source, see [BUILDING.md](BUILDING.md), the [changelog](CHANGELOG.md) and the release page.
