@@ -15,7 +15,8 @@ import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-NAME = 'ClashStudio-1.6.1-portable-windows-x64'
+VERSION = json.loads((ROOT / 'src-tauri/tauri.conf.json').read_text(encoding='utf-8'))['version']
+NAME = f'ClashStudio-{VERSION}-portable-windows-x64'
 RELEASES = ROOT / 'artifacts' / 'releases'
 OUT = RELEASES / NAME
 ZIP = RELEASES / (NAME + '.zip')
@@ -36,7 +37,7 @@ def main(*, label='', output_dir=None, source_archive=None, binary=None, windows
     if label and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', label):
         raise SystemExit('Build label must contain only letters, digits, dots, underscores and hyphens.')
     if label:
-        NAME = f'ClashStudio-1.6.1-{label}-portable-windows-x64'
+        NAME = f'ClashStudio-{VERSION}-{label}-portable-windows-x64'
     if output_dir:
         RELEASES = Path(output_dir).resolve()
     OUT, ZIP = RELEASES / NAME, RELEASES / (NAME + '.zip')
@@ -80,36 +81,40 @@ def main(*, label='', output_dir=None, source_archive=None, binary=None, windows
         copy(destination, OUT / 'data/runtime' / name)
         files.append({'name': name, 'sha256': digest(destination), 'bytes': destination.stat().st_size})
     (OUT / 'bin/geodata/source.json').write_text(json.dumps({'origin': 'Local bundled snapshot; not claimed latest', 'upstream': 'https://github.com/MetaCubeX/meta-rules-dat', 'files': files}, indent=2), encoding='utf-8')
-    copy(ROOT / 'bin/wintun-package/wintun/LICENSE.txt', OUT / 'licenses/Wintun-LICENSE.txt')
+    wintun_license = ROOT / 'bin/wintun-package/wintun/LICENSE.txt'
+    if wintun_license.is_file():
+        copy(wintun_license, OUT / 'licenses/Wintun-LICENSE.txt')
+    elif not (OUT / 'licenses/Wintun-LICENSE.txt').is_file():
+        raise SystemExit('Missing Wintun license')
     for name in ['LICENSE', 'THIRD_PARTY_NOTICES.md']:
         copy(ROOT / name, OUT / name)
     for name in ['README.md', 'README.en.md', 'BUILDING.md', 'CHANGELOG.md']:
         copy(ROOT / name, OUT / name)
-    (OUT / 'portable.json').write_text(json.dumps({'version': '1.6.1', 'architecture': 'windows-x64', 'backend': 'rust', 'data': 'data', 'webview2': 'system runtime required', 'build_channel': 'test' if label else 'release', 'build_label': label, 'windows_helper':windows_helper}, indent=2), encoding='utf-8')
+    (OUT / 'portable.json').write_text(json.dumps({'version': VERSION, 'architecture': 'windows-x64', 'backend': 'rust', 'data': 'data', 'webview2': 'system runtime required', 'build_channel': 'test' if label else 'release', 'build_label': label, 'windows_helper':windows_helper}, indent=2), encoding='utf-8')
     if label:
-        (OUT / 'TEST-BUILD.txt').write_text(f'Clash Studio 1.6.1 test build: {label}\nIncludes the current frontend and backend sources.\nUse a separate extracted folder for testing. Application data stays in this folder.\nSee the adjacent BUILD-REPORT.json for verification results.\n', encoding='utf-8')
+        (OUT / 'TEST-BUILD.txt').write_text(f'Clash Studio {VERSION} test build: {label}\nIncludes the current frontend and backend sources.\nUse a separate extracted folder for testing. Application data stays in this folder.\nSee the adjacent BUILD-REPORT.json for verification results.\n', encoding='utf-8')
     (OUT / '管理员启动.cmd').write_text('@echo off\r\npowershell.exe -NoProfile -Command "Start-Process -FilePath \'%~dp0ClashStudio.exe\' -WorkingDirectory \'%~dp0\' -Verb RunAs"\r\n', encoding='utf-8')
     (OUT / '恢复系统代理.cmd').write_text('@echo off\r\n"%~dp0ClashStudio.exe" --restore-proxy\r\npause\r\n', encoding='utf-8')
-    (OUT / '使用说明.txt').write_text('''Clash Studio 1.6.1 Portable · Windows x64
+    (OUT / '使用说明.txt').write_text(f'''Clash Studio {VERSION} Portable · Windows x64
 
 Quick start: extract the entire ZIP, then run ClashStudio.exe. Keep all folders together.
-Language: Settings and logs > Settings > Interface language (Follow system / 简体中文 / English).
+Language: Settings > Interface language (Follow system / 简体中文 / English).
 The Rust backend, core and four rule databases are bundled. System WebView2 is required.
 Startup diagnostics: data/startup.log and data/tauri-backend.log.
 
 
 1. 将整个ZIP解压到可写文件夹，再双击 ClashStudio.exe。请勿在压缩包内直接运行。
-2. 系统需已有 Microsoft Edge WebView2 Runtime；本机已安装。无需安装 Python、Node、Rust 或开发工具。
+2. 系统需已有 Microsoft Edge WebView2 Runtime。无需安装 Python、Node、Rust 或开发工具。
 3. 在软件中选择TUN并启动，可请求管理员权限并连接后台助手，主窗口无需重启；首次迁移内核可能短暂断网。“管理员启动.cmd”作为兼容入口保留。
 4. 首次启动是空白配置，自行导入订阅；本包不包含开发者的订阅、密码、日志或代理设置。
-5. 订阅、日志、WebView配色及缓存保存在程序旁data目录。移动/备份请关闭程序后复制整个文件夹。
+5. 订阅、日志、WebView缓存保存在程序旁data目录。移动/备份请关闭程序后复制整个文件夹。
 6. 正常退出会停止自己的内核并恢复本程序设置的系统代理；异常中断后可使用“恢复系统代理.cmd”。
 7. 同时只运行一个Clash Studio版本。升级前关闭旧版，保留data目录并备份。
-8. 本次构建、自动校验与用户实机测试记录见发行目录对应版本的 BUILD-REPORT JSON。
-9. 设置页提供独立的配色及背景照片弹窗。局域网齿轮管理可选认证、密码和地址信息；新配置默认无需认证，旧认证保留。地址列表收在子菜单，IPv6齿轮位于开关左侧。
-10. 本版代理端口编辑入口位于“本地运行”。“Clash 设置”集中管理局域网、IPv6及DNS覆写；详细参数点击对应齿轮，修改后保存。
+8. 构建通道和文件校验值见 manifest.json。
+9. 可在设置页管理局域网访问、认证和 IPv6。
+10. 在设置页修改代理端口或 DNS 覆写参数后，请保存更改。
 11. 内核、Wintun和四项基础规则库已内置，data/runtime也预置全新数据库，无需另行下载；订阅中额外指定的远程规则集仍取决于该订阅。
-12. 设置与日志分为标签，照片背景支持拖动裁切、整窗预览与自动配色。选择后保存才生效，清除背景恢复原配色。
+12. 从设置页进入日志。代理页通过策略组标签切换，每次显示一组节点。
 
 包内容：Tauri桌面程序与原生 Rust 后端、Mihomo、Wintun、四项GeoData、前端资源。
 WebView2官方说明：https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution
@@ -128,7 +133,7 @@ WebView2官方说明：https://learn.microsoft.com/microsoft-edge/webview2/conce
             archive.write(ROOT / name, name)
     if source_archive:
         shutil.copy2(source_archive, source_zip)
-    manifest = {'version': '1.6.1', 'build_channel': 'test' if label else 'release', 'build_label': label, 'typecheck': 'passed', 'frontend_build': 'passed', 'rust_build': 'passed', 'device_acceptance': 'See the release BUILD-REPORT for user-reported and automated validation', 'files': [{'path': path.relative_to(OUT).as_posix(), 'bytes': path.stat().st_size, 'sha256': digest(path)} for path in sorted(OUT.rglob('*')) if path.is_file()]}
+    manifest = {'version': VERSION, 'build_channel': 'test' if label else 'release', 'build_label': label, 'typecheck': 'passed', 'frontend_build': 'passed', 'rust_build': 'passed', 'device_acceptance': 'Pending', 'files': [{'path': path.relative_to(OUT).as_posix(), 'bytes': path.stat().st_size, 'sha256': digest(path)} for path in sorted(OUT.rglob('*')) if path.is_file()]}
     (OUT / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
     with zipfile.ZipFile(ZIP, 'w', zipfile.ZIP_DEFLATED, compresslevel=6, strict_timestamps=False) as archive:
         for path in sorted(OUT.rglob('*')):

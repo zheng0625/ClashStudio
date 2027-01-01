@@ -2,14 +2,19 @@ use serde::{Deserialize, Serialize};
 use std::{fs, sync::{Mutex, atomic::{AtomicBool, Ordering}}};
 #[cfg(windows)]
 use std::process::Command;
-use tauri::{Emitter, Manager, State, menu::{Menu, MenuItem, CheckMenuItem, Submenu}, tray::{TrayIconBuilder, TrayIconEvent, MouseButton, MouseButtonState}};
+#[cfg(not(windows))]
+use tauri::menu::Menu;
+use tauri::{Emitter, Manager, State, menu::{MenuItem, CheckMenuItem, Submenu}, tray::{TrayIconBuilder, TrayIconEvent, MouseButton, MouseButtonState}};
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Preferences { pub resident: bool, pub autostart: bool }
 impl Default for Preferences{fn default()->Self{Self{resident:true,autostart:false}}}
 pub struct DesktopState { prefs: Mutex<Preferences>, ready: AtomicBool }
-struct TrayControls{menu:Mutex<Menu<tauri::Wry>>,menu_signature:Mutex<String>,open:MenuItem<tauri::Wry>,quit:MenuItem<tauri::Wry>,routes:Submenu<tauri::Wry>,transports:Submenu<tauri::Wry>,last:Mutex<serde_json::Value>,toggle:CheckMenuItem<tauri::Wry>,status:MenuItem<tauri::Wry>,routing:Vec<(String,CheckMenuItem<tauri::Wry>)>,transport:Vec<(String,CheckMenuItem<tauri::Wry>)>,busy:AtomicBool}
+struct TrayControls{opening:AtomicBool,hidden_since:Mutex<Option<std::time::Instant>>,
+    #[cfg(not(windows))] menu:Mutex<Menu<tauri::Wry>>,
+    #[cfg(not(windows))] menu_signature:Mutex<String>,
+    open:MenuItem<tauri::Wry>,quit:MenuItem<tauri::Wry>,routes:Submenu<tauri::Wry>,transports:Submenu<tauri::Wry>,last:Mutex<serde_json::Value>,toggle:CheckMenuItem<tauri::Wry>,status:MenuItem<tauri::Wry>,routing:Vec<(String,CheckMenuItem<tauri::Wry>)>,transport:Vec<(String,CheckMenuItem<tauri::Wry>)>,busy:AtomicBool}
 
 fn resolve_language(preference:&str,system:&str)->String{
     match preference{"zh-CN"=>"zh-CN","en"=>"en",_=>system}.to_owned()
@@ -86,9 +91,11 @@ fn tray_action(app:&tauri::AppHandle,action:&str){
     });
 }
 pub fn start_tray_sync(app:tauri::AppHandle){std::thread::spawn(move||{
-    let startup=app.state::<super::Startup>().inner().clone();if startup.wait().is_err(){return}
+    let startup=app.state::<super::Startup>().inner().clone();if startup.wait().is_err(){show(&app);return}
     while !startup.0.cancelled.load(Ordering::SeqCst){
         if let Ok(value)=tray_request(&app,None){sync_tray(&app,&value);}
+        release_idle_menu(&app);
+        #[cfg(windows)] super::webview_power::collect(&app);
         std::thread::sleep(std::time::Duration::from_secs(2));
     }
 });}
@@ -120,10 +127,54 @@ fn configure_autostart(enabled: bool) -> Result<(), String> {
     #[cfg(target_os="linux")] { super::linux_autostart::configure(enabled) }
     #[cfg(not(any(windows,target_os="linux")))] { let _=enabled; Err("当前平台不支持登录自启".into()) }
 }
+#[cfg(windows)]
+pub fn mark_unloaded(app: &tauri::AppHandle) {
+    app.state::<DesktopState>().ready.store(false, Ordering::SeqCst);
+}
+
 pub fn show(app:&tauri::AppHandle) {
+    #[cfg(windows)] super::webview_power::reveal(app);
+    #[cfg(not(windows))]
     if let Some(window)=app.get_webview_window("main") { let _=window.show();let _=window.unminimize();let _=window.set_focus(); }
 }
-fn hide_menu(app:&tauri::AppHandle){if let Some(window)=app.get_webview_window("tray-menu"){let _=window.hide();}}
+fn hide_menu(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("tray-menu") {
+        if window.hide().is_ok() {
+            *app.state::<TrayControls>().hidden_since.lock().unwrap() = Some(std::time::Instant::now());
+        }
+    }
+}
+
+// Reuse the existing tray worker. A quick reopen keeps the warm menu; idle
+// WebViews are destroyed on the UI thread after checking for a later show.
+fn release_idle_menu(app: &tauri::AppHandle) {
+    let state = app.state::<TrayControls>();
+    let Some(hidden) = *state.hidden_since.lock().unwrap() else { return };
+    if hidden.elapsed().as_secs() < 20 || state.busy.load(Ordering::SeqCst) { return; }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let state = handle.state::<TrayControls>();
+        if *state.hidden_since.lock().unwrap() != Some(hidden) || state.opening.load(Ordering::SeqCst) || state.busy.load(Ordering::SeqCst) { return; }
+        if let Some(window) = handle.get_webview_window("tray-menu") {
+            if window.is_visible().unwrap_or(true) || window.destroy().is_err() { return; }
+        }
+        *state.hidden_since.lock().unwrap() = None;
+    });
+}
+fn open_menu(app: &tauri::AppHandle, position: tauri::PhysicalPosition<f64>) {
+    if app.state::<TrayControls>().opening.swap(true, Ordering::SeqCst) { return; }
+    let app = app.clone();
+    // A cold menu creates its own WebView. Don't block the Windows tray callback.
+    tauri::async_runtime::spawn_blocking(move || {
+        if !app.state::<super::Shutdown>().0.load(Ordering::SeqCst) {
+            if let Err(error) = show_menu(&app, position) {
+                show(&app);
+                let _ = app.emit("desktop-tray-error", error);
+            }
+        }
+        app.state::<TrayControls>().opening.store(false, Ordering::SeqCst);
+    });
+}
 fn show_menu(app:&tauri::AppHandle,position:tauri::PhysicalPosition<f64>)->Result<(),String>{
     let window=if let Some(window)=app.get_webview_window("tray-menu"){window}else{
         let mut builder=tauri::WebviewWindowBuilder::new(app,"tray-menu",tauri::WebviewUrl::App("index.html?tray".into()))
@@ -142,6 +193,7 @@ fn show_menu(app:&tauri::AppHandle,position:tauri::PhysicalPosition<f64>)->Resul
     if let Some(monitor)=monitor{let area=monitor.work_area();let left=area.position.x as f64;let top=area.position.y as f64;
         x=x.clamp(left,(left+area.size.width as f64-width).max(left));y=y.clamp(top,(top+area.size.height as f64-height).max(top));}
     window.set_position(tauri::PhysicalPosition::new(x as i32,y as i32)).map_err(|e|e.to_string())?;
+    *app.state::<TrayControls>().hidden_since.lock().unwrap() = None;
     window.show().map_err(|e|e.to_string())?;window.set_focus().map_err(|e|e.to_string())?;let _=window.emit("tray-menu-open",());Ok(())
 }
 #[tauri::command]
@@ -174,8 +226,12 @@ pub fn initialize(app:&tauri::AppHandle) -> tauri::Result<()> {
     let tun=CheckMenuItem::with_id(app,"transport-tun","TUN",false,false,None::<&str>)?;
     let routes=Submenu::with_items(app,if chinese{"代理模式"}else{"Proxy mode"},true,&[&rule,&global,&direct])?;
     let transports=Submenu::with_items(app,if chinese{"接管方式"}else{"Traffic capture"},true,&[&system,&tun])?;
+    #[cfg(not(windows))]
     let _menu=Menu::with_items(app,&[&open,&status,&toggle,&routes,&transports,&quit])?;
-    app.manage(TrayControls{menu:Mutex::new(_menu.clone()),menu_signature:Mutex::new(String::new()),open,quit,routes,transports,last:Mutex::new(serde_json::json!({})),toggle,status,routing:vec![("rule".into(),rule),("global".into(),global),("direct".into(),direct)],transport:vec![("system".into(),system),("tun".into(),tun)],busy:AtomicBool::new(false)});
+    app.manage(TrayControls{opening:AtomicBool::new(false),hidden_since:Mutex::new(None),
+        #[cfg(not(windows))] menu:Mutex::new(_menu.clone()),
+        #[cfg(not(windows))] menu_signature:Mutex::new(String::new()),
+        open,quit,routes,transports,last:Mutex::new(serde_json::json!({})),toggle,status,routing:vec![("rule".into(),rule),("global".into(),global),("direct".into(),direct)],transport:vec![("system".into(),system),("tun".into(),tun)],busy:AtomicBool::new(false)});
     let mut builder=TrayIconBuilder::with_id("main-tray").tooltip("Clash Studio").show_menu_on_left_click(false);
     #[cfg(not(windows))] {builder=builder.menu(&_menu);}
     if let Some(icon)=app.default_window_icon(){builder=builder.icon(icon.clone());}
@@ -190,7 +246,7 @@ pub fn initialize(app:&tauri::AppHandle) -> tauri::Result<()> {
             }else{super::begin_shutdown(app.clone());}
         },_=>{}
     }).on_tray_icon_event(|tray,event|{
-        if let TrayIconEvent::Click{button:MouseButton::Right,button_state:MouseButtonState::Up,position,..}=&event{if let Err(error)=show_menu(tray.app_handle(),*position){show(tray.app_handle());let _=tray.app_handle().emit("desktop-tray-error",error);}}
+        if let TrayIconEvent::Click{button:MouseButton::Right,button_state:MouseButtonState::Up,position,..}=&event{open_menu(tray.app_handle(),*position);}
         if matches!(event,TrayIconEvent::Click{button:MouseButton::Left,button_state:MouseButtonState::Up,..}){show(tray.app_handle());}
     }).build(app)?;
     tray.set_visible(prefs.resident)?;
@@ -224,12 +280,17 @@ pub fn set_desktop_preferences(app:tauri::AppHandle,state:State<'_,DesktopState>
 #[tauri::command]
 pub fn desktop_ready(state:State<'_,DesktopState>){state.ready.store(true,Ordering::SeqCst);super::startup_log(std::time::Instant::now(),"frontend_ready");}
 #[tauri::command]
-pub fn close_desktop(app:tauri::AppHandle,state:State<'_,DesktopState>)->Result<bool,String>{
+pub fn close_desktop(app:tauri::AppHandle,state:State<'_,DesktopState>,suspend:Option<bool>,discard:Option<bool>)->Result<bool,String>{
     let resident=state.prefs.lock().map_err(|_|"桌面设置不可用")?.resident;
     if resident {
         if let Some(tray)=app.tray_by_id("main-tray"){tray.set_visible(true).map_err(|e|e.to_string())?;}
         else{return Err("托盘图标不可用".into());}
-        if let Some(window)=app.get_webview_window("main"){window.hide().map_err(|e|e.to_string())?;}
+        if let Some(window)=app.get_webview_window("main"){
+            #[cfg(windows)]
+            super::webview_power::hide(&window, suspend.unwrap_or(false), discard.unwrap_or(false))?;
+            #[cfg(not(windows))]
+            { let _ = (suspend, discard); window.hide().map_err(|e|e.to_string())?; }
+        }
     }else{super::begin_shutdown(app);}
     Ok(resident)
 }

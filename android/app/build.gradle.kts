@@ -28,6 +28,8 @@ android {
     compileSdk = 37
     defaultConfig {
         applicationId = "studio.clash.android.validation"
+        buildConfigField("boolean", "NATIVE_UI", "false")
+        buildConfigField("boolean", "ALLOW_DEMO", "true")
         minSdk = 26
         targetSdk = 37
         versionCode = 12

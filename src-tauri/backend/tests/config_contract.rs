@@ -216,3 +216,58 @@ fn network_rules_accept_existing_host_netmask_and_hostmask_forms() {
         );
     }
 }
+
+#[test]
+fn desktop_preview_keeps_checks_and_drops_large_config_payloads() {
+    use clash_studio_backend::service::Service;
+    use serde_json::{json, Value};
+    let root = tempfile::tempdir().unwrap();
+    let service = Service::new(root.path(), &root.path().join("data"), 0, 0).unwrap();
+    let mut source = String::from("proxies: [{name: A, type: socks5, server: 127.0.0.1, port: 9}]\nproxy-groups: [{name: Work, type: select, proxies: [A]}]\nrules:\n");
+    for i in 0..1000 {
+        source.push_str(&format!("  - DOMAIN,site{i}.example.invalid,Work\n"));
+    }
+    source.push_str("  - MATCH,DIRECT\n");
+    let id = service.store.create("offline", "file", "", &source, &json!({}), &source, &json!({})).unwrap();
+    let get = |path: &str| -> Value {
+        let reply = service.route("GET", path, Value::Null, "", 0, 0).unwrap();
+        assert_eq!(reply.status, 200);
+        serde_json::from_slice(&reply.bytes).unwrap()
+    };
+    let path = format!("/api/client/preview/{id}");
+    let full = get(&path);
+    let desktop = get(&format!("{path}?view=desktop"));
+    let checks = get(&format!("{path}?view=checks"));
+    assert_eq!(desktop["yaml"], full["yaml"]);
+    assert_eq!(full["config"]["rules"].as_array().unwrap().len(), 1001);
+    assert_eq!(checks["yaml"], "");
+    for compact in [&desktop, &checks] {
+        assert_eq!(compact["config"]["proxies"], json!([{"name":"A"}]));
+        assert_eq!(compact["config"]["proxy-groups"], json!([{"name":"Work"}]));
+        assert_eq!(compact["config"]["rule_count"], 1001);
+        assert!(compact["config"].get("rules").is_none());
+        for field in ["runtime_rules","errors","warnings","profile_revision","workspace_revision","published_conflict"] {
+            assert_eq!(compact[field], full[field]);
+        }
+    }
+    let catalog = get(&format!("/api/client/proxy-catalog?profile_id={id}"));
+    let compact = get(&format!("/api/client/proxy-catalog?profile_id={id}&view=desktop"));
+    for name in ["Work", "A"] {
+        let row = &compact["proxies"][name];
+        assert!(row.as_object().unwrap().keys().all(|key|
+            matches!(key.as_str(), "name" | "type" | "all" | "now")));
+        for field in ["name", "type", "all", "now"] {
+            assert_eq!(row[field], catalog["proxies"][name][field]);
+        }
+    }
+    assert_eq!(catalog["profile_revision"], full["profile_revision"]);
+    assert_eq!(catalog["proxies"]["Work"]["all"], json!(["A"]));
+    assert_eq!(get("/api/subscriptions")[0]["rule_count"], 1001);
+    #[cfg(windows)]
+    {
+        let memory = get("/api/client/resources/memory");
+        assert!(memory["total_bytes"].as_u64().unwrap_or_default() > 0);
+        assert_eq!(memory["ram_method"], "private_working_set_sum");
+    }
+    service.closing.store(true, std::sync::atomic::Ordering::SeqCst);
+}

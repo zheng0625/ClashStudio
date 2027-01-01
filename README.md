@@ -4,9 +4,9 @@
 <p align="center">定义新时代 Clash 客户端，让流量分配更精准，让日常使用更舒适。</p>
 <p align="center"><a href="https://github.com/zheng0625/Clash-Studio/releases/tag/v1.5">下载 Windows / Linux / Android 版</a> · <a href="README.en.md">English</a> · <a href="docs/project-statement.md">项目声明</a> · <a href="CHANGELOG.md">更新日志</a> · <a href="LICENSE">GPL-3.0</a></p>
 
-**Clash Studio 是一款以可视化订阅编辑、模块化管理和精准分流为核心，兼顾界面设计与日常操作体验的 Windows / Linux Mihomo 桌面客户端。**
+**Clash Studio 是一款以订阅管理、模块化管理和精准分流为核心，兼顾界面设计与日常操作体验的 Windows / Linux Mihomo 桌面客户端。**
 
-将源订阅、个人修改、分流模块与内核运行配置衔接起来：先整理节点、策略组和规则，再把不同域名、应用进程与 IP 网段的流量交给指定出口。界面采用 Liquid Glass 风格的层次、悬浮 Dock 与统一卡片布局，让复杂配置拥有清晰的操作入口。
+导入订阅后，可按域名、应用进程和 IP 网段组合分流模块，并选择策略组或具体节点作为出口。
 
 ![Clash Studio 0.5.17 概览，使用演示配置，公网信息未查询](docs/screenshots/overview.png)
 
@@ -47,24 +47,15 @@
 
 ## UI 设计：清晰的信息层级，统一的桌面体验
 
-- **Liquid Glass 风格与悬浮 Dock**：半透明层次、圆角卡片和轻量阴影组织信息，底部导航连接概览、订阅、分流、代理、连接与配置工作台。
-- **配色与照片背景**：浅色 / 深色主题、自定义配色、全窗口照片背景、裁切与预览，以及背景明暗和面板参数调整。
-- **统一设置交互**：配色、背景与详细参数使用独立弹窗；操作提醒水平居中显示于 Dock 上方。
+- **Liquid Glass 风格与悬浮 Dock**：半透明层次、圆角卡片和轻量阴影组织信息，底部导航连接概览、订阅、分流、代理、连接与设置。
+- 桌面明暗主题跟随系统。网络参数和代理端口在设置页管理。
 - **即时节点反馈**：点击立即更新选中态，同组连续点击合并提交，减少全页等待与重复渲染；主内核停止时也能提前选择节点。
 - **中文与英文**：支持简体中文 / English，默认跟随系统；页面按需加载，窗口与本地服务并行启动。
 
-![外观与主题设置](docs/screenshots/appearance.png)
+## 订阅管理
 
-## 订阅编辑：刷新来源，保留自己的修改
-
-基于 [Clash Subscription Studio](https://github.com/zheng0625/clash-subscription-studio) 的订阅编辑能力：
-
-- 导入 URL / YAML，编辑节点名称与启用状态、策略组成员与顺序、分流规则。
-- 源订阅与个人修改分开保存，刷新后重放修改，并显示冲突与校验结果。
-- **草稿 → 预览 → 保存发布 → 应用内核**，修改过程可检查；支持 YAML 导出与历史恢复。
+- 支持 URL 和 YAML 文件。刷新本地订阅时，选择更新后的文件即可保留原订阅标识。
 - 手动策略组的节点选择按订阅保存，下次启动自动应用；自动策略组继续由内核选路。
-
-![可视化配置工作台](docs/screenshots/configuration-workbench.png)
 
 ## Windows 与 Linux
 
@@ -98,7 +89,7 @@ Windows 便携版完整解压后运行 `ClashStudio.exe`；安装版运行 EXE �
 
 1.4 桌面包内置 Rust 原生后端、Mihomo v1.19.33 和四项基础规则数据库，不再携带 Python 解释器，Windows 另含 Wintun。Windows 需系统已有 [WebView2 Runtime](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution)；Linux 需桌面 GTK / WebKit 动态库。无需安装 Python、Node 或 Rust。订阅额外引用的远程 Provider / 规则集仍需联网获取。本软件不提供代理服务或可用订阅。
 
-首次使用：导入订阅 → 在配置工作台编辑并保存发布 → 组合分流模块 → 选择节点和接管模式 → 启动内核，在连接页核对结果。登录自启只启动桌面应用，不自动开启订阅内核。
+首次使用：导入订阅 → 组合分流模块 → 选择节点和接管模式 → 启动内核，在连接页核对结果。登录自启只启动桌面应用，不自动开启订阅内核。
 
 升级前退出旧版并备份数据，避免同时运行多个版本。安装版与便携版使用不同的数据位置，跨形式迁移时需自行备份和迁移。Windows 安装包未签名；兼容性仍会随设备、发行版、桌面环境和节点而变化。
 
@@ -111,7 +102,7 @@ Windows 便携版完整解压后运行 `ClashStudio.exe`；安装版运行 EXE �
 当前源码技术栈：**Tauri 2 / Rust 原生本地服务 + Vue 3 / TypeScript / Vite + Mihomo**。Python 仅用于开发回归、构建脚本与旧实现对照。
 
 ```text
-frontend/       桌面界面、可视化编辑器与语言资源
+frontend/       桌面界面与语言资源
 src-tauri/      原生窗口、IPC、桌面集成与生命周期
 src-tauri/backend/  Rust 本地服务、存储、配置与内核控制
 server/         旧 Python 后端，保留兼容性对照与回归参考

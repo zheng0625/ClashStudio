@@ -7,6 +7,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
+VERSION = json.loads((ROOT / 'src-tauri/tauri.conf.json').read_text(encoding='utf-8'))['version']
+
 def digest(path):
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
@@ -30,7 +32,7 @@ def main():
     source_count = 0
     with zipfile.ZipFile(package / 'source/ClashStudio-source.zip') as source:
         names = source.namelist()
-        prefix = 'ClashStudio-1.6.1/' if 'ClashStudio-1.6.1/SOURCE-MANIFEST.json' in names else ''
+        prefix = f'ClashStudio-{VERSION}/' if f'ClashStudio-{VERSION}/SOURCE-MANIFEST.json' in names else ''
         for required in ['CHANGELOG.md', 'src-tauri/backend/Cargo.toml', 'src-tauri/backend/Cargo.lock',
                          'src-tauri/backend/src/service.rs', 'src-tauri/backend/src/runtime.rs',
                          'src-tauri/backend/tests/native_runtime.rs', 'scripts/verify-native-package.py']:
@@ -38,7 +40,7 @@ def main():
         declared = {}
         if prefix:
             manifest=json.loads(source.read(prefix+'SOURCE-MANIFEST.json'))
-            assert manifest['version']=='1.6.1'
+            assert manifest['version']==VERSION
             declared={item['path']:item for item in manifest['files']}
             assert prefix+'android/app/build.gradle.kts' in names
         for name in names:

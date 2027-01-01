@@ -1,0 +1,4 @@
+.desk .routing-page-size{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 0;font-size:12px;color:var(--client-secondary)}
+.desk .routing-page-size label{display:flex;align-items:center;gap:8px}
+.desk .routing-page-size select{width:72px;min-height:36px;font-size:14px}
+.desk .routing-pagination{gap:8px;font-size:11px}

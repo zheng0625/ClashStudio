@@ -28,12 +28,13 @@ Mihomo v1.19.33 的平台来源记录见 `bin/source.json`、`bin/linux-core-sou
 ```powershell
 py -3.12 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt pytest packaging
-pnpm --dir frontend build
+pnpm --dir frontend build:windows
 cargo test --manifest-path src-tauri/backend/Cargo.toml --locked
 cargo test --manifest-path src-tauri/Cargo.toml --release --locked
 cargo build --manifest-path src-tauri/Cargo.toml --release
 .venv\Scripts\python.exe -B -m pytest tests -q
-.venv\Scripts\python.exe -B scripts/build-portable.py
+.venv\Scripts\python.exe -B scripts/package-release-source.py
+.venv\Scripts\python.exe -B scripts/build-portable.py --source-archive artifacts/releases/ClashStudio-1.7.0-source.zip
 ```
 
 Cargo 命令在配置好 MSVC 的 x64 开发终端执行。`dev-env.ps1` 和 `build-tauri.ps1` 是可选的本地工具链辅助入口，使用系统 Rust 时不需作者的 `.toolchain`。程序为 `src-tauri/target/release/clash-studio.exe`；可用 `CLASH_STUDIO_ROOT` 指定源码资源根目录。
@@ -54,7 +55,7 @@ Windows 原生管理员模式与主程序编译到同一个 EXE，入口为内�
 sudo apt install build-essential pkg-config python3-venv python3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 python3 -m venv .venv-linux
 .venv-linux/bin/pip install -r requirements.txt pytest packaging
-pnpm --dir frontend build
+pnpm --dir frontend build:windows
 cargo test --manifest-path src-tauri/backend/Cargo.toml --locked
 cargo test --manifest-path src-tauri/Cargo.toml --release --locked
 cargo build --manifest-path src-tauri/Cargo.toml --release

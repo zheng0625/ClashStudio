@@ -4,10 +4,8 @@ import { t, message, locale } from './i18n'
 import { computed, onUnmounted, ref } from 'vue'
 import { ImagePlus, Trash2, Save, RotateCcw, Crop as CropIcon, LayoutDashboard, Globe2, FolderOpen, GitBranch, Settings2 } from 'lucide-vue-next'
 import SettingsDialog from './SettingsDialog.vue'
-import DesktopBackgroundPreview from './DesktopBackgroundPreview.vue'
 import { backgroundState, readBackground, preparePhoto, photoInfo, saveBackground, clearBackground, type Wallpaper } from './background'
 import { currentTheme, effectiveTheme, lightTheme, darkTheme, readableCoverage, secondaryColor } from './theme'
-const props=defineProps<{android?:boolean}>()
 const emit=defineEmits<{notice:[message:string,error?:boolean]}>()
 const dialog=ref<InstanceType<typeof SettingsDialog>|null>(null),stage=ref<HTMLElement|null>(null)
 const source=ref<Blob|null>(null),sourceUrl=ref(''),name=ref(''),size=ref({width:1,height:1,dark:false})
@@ -19,11 +17,10 @@ const crop=computed(()=>{const width=1/geometry.value.width,height=1/(aspect.val
 const imageStyle=computed(()=>({width:`${100/crop.value.width}%`,height:`${100/crop.value.height}%`,left:`${-crop.value.x/crop.value.width*100}%`,top:`${-crop.value.y/crop.value.height*100}%`}))
 const previewTablet=ref(false)
 const previewRail=ref(false)
-const previewAspect=computed(()=>props.android?windowRatio.value:aspect.value)
+const previewAspect=windowRatio
 // Match background-size:cover after applying the selected crop, without
 // changing the crop editor or saving an extra intermediate image.
 const previewImageStyle=computed(()=>{
-  if(!props.android)return imageStyle.value
   const frame={...crop.value}
   if(aspect.value>previewAspect.value){const width=frame.width*previewAspect.value/aspect.value;frame.x+=(frame.width-width)/2;frame.width=width}
   else{const height=frame.height*aspect.value/previewAspect.value;frame.y+=(frame.height-height)/2;frame.height=height}
@@ -69,16 +66,13 @@ onUnmounted(()=>{disposed=true;++sequence;if(sourceUrl.value)URL.revokeObjectURL
       <label class="desk-field photo-slider">{{ t("缩放 · {0}×", [zoom.toFixed(2)]) }}<input v-model.number="zoom" type="range" min="1" max="4" step="0.01" :disabled="busy"/></label>
       <div class="photo-options"><label class="desk-field">{{ t("配色方式") }}<select v-model="adapt" :disabled="busy"><option :value="false">{{ t("保留我的配色") }}</option><option :value="true">{{ t("根据照片自动适配") }}</option></select></label><label class="desk-field photo-slider">{{ t("照片遮罩 · {0}%", [shade]) }}<input v-model.number="shade" type="range" min="0" max="90" :disabled="busy"/></label><label class="desk-field photo-slider">{{ t("面板覆盖 · {0}%", [panel]) }}<input v-model.number="panel" type="range" min="75" max="100" :disabled="busy"/></label><label class="desk-field photo-slider">{{ t("背景模糊 · {0}px", [blur]) }}<input v-model.number="blur" type="range" min="0" max="20" :disabled="busy"/></label></div>
       <h3 class="submenu-heading">{{ t("整窗效果预览") }}</h3>
-      <div :class="['photo-window-preview',{'photo-mobile-preview':props.android,'photo-tablet-preview':props.android&&previewTablet,'photo-rail-preview':props.android&&previewRail}]" :style="previewStyle">
+      <div :class="['photo-window-preview',{'photo-mobile-preview':true,'photo-tablet-preview':previewTablet,'photo-rail-preview':previewRail}]" :style="previewStyle">
         <img :src="sourceUrl" :style="previewImageStyle" alt="" draggable="false"/><div class="photo-preview-shade"/>
-        <template v-if="props.android">
           <main class="photo-mobile-main"><strong>{{ t('概览') }}</strong><div class="photo-mobile-cards">
             <article><strong>{{ t('内核与接管') }}</strong><div class="photo-mobile-modes"><span>{{ t('规则') }}</span><span>{{ t('全局') }}</span><span>{{ t('直连') }}</span></div><span class="photo-mobile-connect">{{ t('连接 VPN') }}</span></article>
             <article><strong>{{ t('实时速率') }}</strong><div class="photo-mobile-readings"><span>{{ t('下载速率') }}<b>128 KB/s</b></span><span>{{ t('上传速率') }}<b>32 KB/s</b></span><span>{{ t('活跃连接') }}<b>3</b></span></div></article>
           </div></main>
           <nav class="photo-mobile-nav" aria-hidden="true"><span class="selected"><LayoutDashboard/><small>{{ t('概览') }}</small></span><span><Globe2/><small>{{ t('代理') }}</small></span><span><FolderOpen/><small>{{ t('订阅') }}</small></span><span><GitBranch/><small>{{ t('分流') }}</small></span><span><Settings2/><small>{{ t('设置') }}</small></span></nav>
-        </template>
-        <DesktopBackgroundPreview v-else/>
       </div>
       <p class="small-explanation">{{ t("自动模式不覆盖已保存的配色。面板至少保留 75% 覆盖，实际应用时会按正文及辅助文字对比度提高覆盖，避免照片明暗影响阅读。") }}</p>
     </template>

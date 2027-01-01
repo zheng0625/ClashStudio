@@ -1,31 +1,50 @@
 import { androidRequest } from './android'
 export const isDesktop = '__TAURI_INTERNALS__' in window && !/Android/i.test(navigator.userAgent)
-export async function desktopInfo():Promise<{backend_base:string;version:string;desktop:boolean}> {
-  if(isDesktop){const {invoke}=await import('@tauri-apps/api/core');return invoke('desktop_info')}
-  return {backend_base:location.origin,version:'1.4.0',desktop:false}
-}
 export async function restartElevated(){const {invoke}=await import('@tauri-apps/api/core');return invoke('restart_elevated')}
 export async function quitDesktop(){const {invoke}=await import('@tauri-apps/api/core');return invoke('quit_app')}
 export async function openSubscriptionFolder(){const {invoke}=await import('@tauri-apps/api/core');return invoke('open_subscription_folder')}
-export async function closeDesktop(){const {invoke}=await import('@tauri-apps/api/core');return invoke<boolean>('close_desktop')}
+export async function closeDesktop(suspend=false,discard=false){const {invoke}=await import('@tauri-apps/api/core');return invoke<boolean>('close_desktop',{suspend,discard})}
 export class ApiError extends Error {
   constructor(message:string,public status:number,public code:string,public retryable:boolean,public operationId?:string){super(message)}
 }
 export async function lifecycle<T>(path:string,body:unknown):Promise<T>{
   type Job={operation_id:string;phase:string;result?:T;error?:{message:string;code:string;retryable:boolean}}
-  let value=await api<T|Job>(path+(window.ClashAndroid?'':'?background=true'),'POST',body)
-  if(window.ClashAndroid)return value as T
-  if(!('operation_id' in (value as object))||!('phase' in (value as object)))return value as T
-  let job=value as Job
-  while(job.phase==='queued'||job.phase==='running'){
-    await new Promise(resolve=>setTimeout(resolve,250))
-    job=await api<Job>(`/api/client/operations/${job.operation_id}`)
+  const deadline=Date.now()+90000
+  let operationId:string|undefined
+  async function bounded<R>(request:Promise<R>):Promise<R>{
+    let timer:ReturnType<typeof setTimeout>|undefined
+    try{
+      return await Promise.race([request,new Promise<never>((_,reject)=>{
+        timer=setTimeout(()=>reject(new ApiError('等待内核操作超时，请刷新运行状态',408,'OPERATION_TIMEOUT',true,operationId)),Math.max(0,deadline-Date.now()))
+      })])
+    }finally{clearTimeout(timer)}
+  }
+  let job:Job
+  try{
+    const value=await bounded(api<T|Job>(path+(window.ClashAndroid?'':'?background=true'),'POST',body))
+    if(window.ClashAndroid||!value||typeof value!=='object'||!('operation_id' in value)||!('phase' in value))return value as T
+    job=value as Job
+    operationId=job.operation_id
+    while(job.phase==='queued'||job.phase==='running'){
+      await bounded(new Promise<void>(resolve=>setTimeout(resolve,250)))
+      job=await bounded(api<Job>('/api/client/operations/'+operationId))
+    }
+  }catch(error){
+    if(operationId&&path.endsWith('/apply')&&error instanceof ApiError&&error.code==='OPERATION_TIMEOUT'){
+      void api('/api/client/operations/'+operationId,'DELETE').catch(()=>{})
+    }
+    throw error
   }
   if(job.phase==='succeeded')return job.result as T
   throw new ApiError(job.error?.message||'操作已取消',409,job.error?.code||'OPERATION_CANCELLED',job.error?.retryable??true,job.operation_id)
 }
+let pendingWrites=0
+export function hasPendingWrites(){return pendingWrites>0}
 export async function api<T>(path:string,method='GET',body?:unknown):Promise<T>{
+  const writing=isDesktop&&method!=='GET'
+  if(writing)pendingWrites++
   try{return await request<T>(path,method,body)}catch(error){throw normalizeApiError(error)}
+  finally{if(writing)pendingWrites--}
 }
 export function normalizeApiError(error:unknown):ApiError{
   if(error instanceof ApiError)return error

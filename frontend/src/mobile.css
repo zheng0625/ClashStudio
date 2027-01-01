@@ -5,8 +5,6 @@
    rule below keys off that attribute through :where(), which adds no
    specificity, so the cascade keeps exactly the strength the old media
    queries had and the desktop shell stays intact. */
-.mobile-navigation,.mobile-tools,.delay-fab{display:none}
-.page-stage{display:contents}
 /* Rotating between tiers swaps the dock axis; mobile-tier.ts flags the swap
    for two frames so the thumb snaps to its new slot instead of flying. */
 :root[data-tier-switch] .desk .mobile-nav-thumb{transition:none!important}
@@ -99,11 +97,6 @@
 :root:where([data-mobile-tier=compact],[data-mobile-tier=tablet]) .desk .connection-row>span:nth-child(4){display:flex;gap:18px;grid-column:1/-1;grid-row:4}
 :root:where([data-mobile-tier=compact],[data-mobile-tier=tablet]) .desk .connection-row>button{grid-column:2;grid-row:1/3;align-self:start}
 :root:where([data-mobile-tier=compact],[data-mobile-tier=tablet]) .desk .connection-row strong{white-space:normal;overflow-wrap:anywhere}
-:root:where([data-mobile-tier=compact],[data-mobile-tier=tablet]) .desk .native-editor{padding:16px;border-radius:18px;min-width:0}
-:root:where([data-mobile-tier=compact],[data-mobile-tier=tablet]) .desk .editor-tabs{display:flex;overflow-x:auto;flex-wrap:nowrap;max-width:100%;padding-bottom:6px}
-:root:where([data-mobile-tier=compact],[data-mobile-tier=tablet]) .desk .editor-tabs>button{flex-shrink:0;min-height:44px}
-:root:where([data-mobile-tier=compact],[data-mobile-tier=tablet]) .desk :is(.editor-toolbar,.native-editor-head){flex-wrap:wrap;gap:12px}
-:root:where([data-mobile-tier=compact],[data-mobile-tier=tablet]) .desk :is(.editor-node-table,.native-code,.native-rules){max-width:100%;overflow:auto}
 :root:where([data-mobile-tier=compact],[data-mobile-tier=tablet]) .desk :is(.appearance-entry,.background-entry){padding:18px;margin:0;gap:12px}
 :root:where([data-mobile-tier=compact],[data-mobile-tier=tablet]) .desk :is(.appearance-entry,.background-entry)>div{gap:10px;min-width:0}
 :root:where([data-mobile-tier=compact],[data-mobile-tier=tablet]) .desk :is(.appearance-entry,.background-entry) p{line-height:1.6}

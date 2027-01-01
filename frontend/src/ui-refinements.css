@@ -111,7 +111,6 @@
 :root .desk[data-ui-page] .config-card .usage-caption{font-size:12px;margin:6px 0 0}
 :root .desk[data-ui-page] .overview-profile-title{font-size:16px;font-weight:600;margin:0 0 8px;overflow-wrap:anywhere}
 :root[data-soft-background=on]:not([data-wallpaper]) .desk::before{background:radial-gradient(ellipse at 5% 10%,color-mix(in srgb,var(--client-accent) 10%,transparent),transparent 60%),radial-gradient(ellipse at 95% 60%,color-mix(in srgb,var(--client-accent) 13%,transparent),transparent 70%),var(--client-background)}
-:root[data-soft-background=on]:not([data-wallpaper]) .desk[data-ui-page] :is(.desk-card,.native-editor){background:color-mix(in srgb,var(--client-surface) 86%,transparent);backdrop-filter:blur(22px);box-shadow:0 3px 12px #142a4905}
 :root .desk[data-ui-page] .desk-content{max-width:1280px;padding:24px 30px 116px;margin:auto;width:100%;font-size:15px}
 :root .desk[data-ui-page] .desk-page-heading{margin:0 0 20px;align-items:center}
 :root .desk[data-ui-page] .desk-page-heading h1{font-size:26px!important;letter-spacing:-.5px;margin:0 0 5px;line-height:1.3}

@@ -46,11 +46,17 @@ final class CoreRuntime {
     private volatile ClashVpnService service;
     private volatile boolean loaded;
     private final Clash core = Clash.INSTANCE;
+    // Only a native host may supply listener and tunnel policy, never an imported profile.
+    interface TunnelPolicy {
+        boolean configure(JSONObject config, JSONObject settings) throws Exception;
+    }
     private static final class Pending {
+        final TunnelPolicy policy;
         final JSONObject body; final CompletableFuture<JSONObject> result = new CompletableFuture<>();
         final LifecycleOperation operation = new LifecycleOperation(UUID.randomUUID().toString(), TimeUnit.SECONDS.toNanos(90));
+        boolean replacing;
         final AtomicBoolean accepted = new AtomicBoolean();
-        Pending(JSONObject body) { this.body = body; }
+        Pending(JSONObject body, TunnelPolicy policy) { this.body = body; this.policy = policy; }
     }
     private volatile PhysicalDns physicalDns;
     synchronized void attach(Context context) {
@@ -136,13 +142,17 @@ final class CoreRuntime {
         return value instanceof JSONObject ? (JSONObject)value : new JSONObject(String.valueOf(value));
     }
     JSONObject apply(JSONObject body) throws Exception {
+        return apply(body, null, startEpoch());
+    }
+    JSONObject apply(JSONObject body, TunnelPolicy policy, long epoch) throws Exception {
         if (!available()) throw new ProfileStore.Failure(503, "此构建需要 ARM64 安卓设备");
         if (VpnService.prepare(context) != null) throw new ProfileStore.Failure(428, "请先确认 Android 系统 VPN 授权");
-        Pending request = new Pending(ConfigEngine.copy(body)); String key = UUID.randomUUID().toString();
+        Pending request = new Pending(ConfigEngine.copy(body), policy); String key = UUID.randomUUID().toString();
         if (!applying.compareAndSet(false, true)) throw new ProfileStore.Failure(409, "VPN 正在启动，请稍后重试");
         currentApply = request;
         pending.put(key, request);
         try {
+            if (epoch != startEpoch()) throw new ProfileStore.Failure(409, "启动已取消");
             context.startForegroundService(new Intent(context, ClashVpnService.class).putExtra("request", key));
             return request.result.get(90, TimeUnit.SECONDS);
         } catch (TimeoutException error) {
@@ -174,7 +184,12 @@ final class CoreRuntime {
                 if (BuildConfig.DEBUG) android.util.Log.e("ClashStudioCore", error.getClass().getSimpleName() + " " + Arrays.toString(error.getStackTrace()));
                 lastError = error instanceof ProfileStore.Failure ? error.getMessage() : "VPN 启动失败，请检查网络和配置后重试";
                 activation.remove();
-                try { shutdown(owner); } catch (Exception ignored) { }
+                // A rejected preview preflight must not tear down a still-valid running tunnel.
+                if (request.policy != null && !request.replacing && service == owner && active != null)
+                    owner.showRunning();
+                else try { shutdown(owner); } catch (Exception ignored) { }
+                // A preview rollback can enqueue a recovery immediately after receiving failure.
+                if (request.policy != null && currentApply == request) { currentApply = null; applying.set(false); }
                 request.result.completeExceptionally(new ProfileStore.Failure(error instanceof ProfileStore.Failure ? ((ProfileStore.Failure)error).status : 422, lastError));
             } finally {
                 activation.remove();
@@ -196,9 +211,11 @@ final class CoreRuntime {
         int port = body.getInt("mixed_port");
         JSONObject settings = api.store.settings();
         JSONObject config = CoreConfig.prepare(preview.getJSONObject("config"), settings, port);
+        boolean strict = request.policy != null && request.policy.configure(config, settings);
         // Per-connection app labels come from the TUN uid resolver; only the VPN core enables it.
         config.put("find-process-mode", "always");
         if(settings.optBoolean("cn_direct_enhanced",false)) CnDirectSeed.install(context,new File(context.getNoBackupFilesDir(),"mihomo"));
+        request.replacing = true;
         ClashVpnService previous = service; service = null;
         shutdown(null);
         if (previous != null && previous != owner) previous.finishService();
@@ -222,6 +239,9 @@ final class CoreRuntime {
         String failure;
         try { failure = setup.get(30, TimeUnit.SECONDS); }
         catch (TimeoutException error) { throw new ProfileStore.Failure(504, "内核准备超时，结果未提交"); }
+        finally {
+            if (request.policy != null) new File(home, "config.yaml").delete();
+        }
         LifecycleFaults.pause(context, "after-quick-setup");
         checkActivation();
         if (failure != null && !failure.isEmpty()) throw new ProfileStore.Failure(422, "Mihomo 校验未通过，请检查节点协议、规则或地理数据下载");
@@ -242,7 +262,7 @@ final class CoreRuntime {
         request.operation.phase("establishing-vpn");
         LifecycleFaults.pause(context, "before-tunnel");
         checkActivation();
-        owner.establishTunnel(core, config.getBoolean("ipv6"), this::checkActivation);
+        owner.establishTunnel(core, config.getBoolean("ipv6"), strict, this::checkActivation);
         checkActivation();
         if (!lastError.isEmpty()) throw new ProfileStore.Failure(422, lastError);
         if (api.store.get(profile.getString("id")).getInt("revision") != profile.getInt("revision") || api.routing.revision() != preview.getInt("workspace_revision")) throw new ProfileStore.Failure(409, "启动期间配置已改变");
@@ -323,6 +343,16 @@ final class CoreRuntime {
         if (!captured.equals(session) || active == null) throw new ProfileStore.Failure(409, "连接所属会话已结束");
         result.put("sampled_at", Instant.now().toString()).put("session", captured).put("stale", false);
         connectionSample = ConfigEngine.copy(result); connectionSession = captured; connectionAt = System.nanoTime(); return result;
+    }
+    // Compose polls this on an IO worker. Avoid copying status and connection JSON on unrelated tabs.
+    JSONObject uiSample(boolean includeConnections) throws Exception {
+        if (!"running".equals(phase)) return new JSONObject().put("running", false);
+        String captured = session;
+        JSONObject totals = new JSONObject(core.getTotalTraffic());
+        JSONArray entries = includeConnections ? connections().optJSONArray("connections") : null;
+        if (!captured.equals(session) || !"running".equals(phase)) return null;
+        return new JSONObject().put("running", true).put("session", captured).put("routing_mode", mode)
+            .put("upload", totals.optLong("up")).put("download", totals.optLong("down")).put("entries", entries);
     }
     JSONObject traffic() throws Exception {
         JSONObject totals = loaded && active != null ? new JSONObject(core.getTotalTraffic()) : new JSONObject().put("up", lastUpload).put("down", lastDownload);
@@ -439,7 +469,11 @@ final class CoreRuntime {
         CompletableFuture<String> setup = new CompletableFuture<>();
         core.quickSetup(new JSONObject().put("home-dir", home.getAbsolutePath()).put("version", Build.VERSION.SDK_INT).toString(),
             new JSONObject().put("selected-map", new JSONObject()).toString(), (InvokeInterface) setup::complete);
-        String failure = setup.get(30, TimeUnit.SECONDS);
+        String failure;
+        try { failure = setup.get(30, TimeUnit.SECONDS); }
+        finally {
+            if (context instanceof ClashVpnService.Extension) new File(home, "config.yaml").delete();
+        }
         if (failure != null && !failure.isEmpty()) {
             closeNativeListeners(); abandonProbe();
             throw new ProfileStore.Failure(422, "测速内核启动失败，请检查节点与 DNS 配置后重试");
@@ -549,6 +583,17 @@ final class CoreRuntime {
             if (now == null || !hash.equals(now.optString("hash"))) throw new ProfileStore.Failure(409, "检测期间运行配置发生变化，请重新检测");
         }
         return result;
+    }
+    String diagnosticAddress(boolean v6) throws Exception {
+        JSONObject running = active;
+        long version = egressVersion.get();
+        java.net.Proxy route = running == null ? java.net.Proxy.NO_PROXY : new java.net.Proxy(java.net.Proxy.Type.HTTP,
+            new java.net.InetSocketAddress("127.0.0.1", running.getInt("mixed_port")));
+        String endpoint = v6 ? "https://api6.ipify.org?format=json" : "https://api.ipify.org?format=json";
+        String ip = fetchLookup(endpoint, route).getString("ip");
+        if (running != active || version != egressVersion.get() || !ip.matches("[0-9a-fA-F:.]{3,45}") ||
+            (ip.contains(":") != v6)) throw new IOException("invalid or stale address");
+        return ip;
     }
     private static JSONObject fetchLookup(String address, java.net.Proxy proxy) throws Exception {
         java.net.HttpURLConnection connection = (java.net.HttpURLConnection)new java.net.URL(address).openConnection(proxy);

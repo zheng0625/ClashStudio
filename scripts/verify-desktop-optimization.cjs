@@ -5,15 +5,16 @@ const fs=require('node:fs')
 const path=require('node:path')
 
 ;(async()=>{
-  const output=path.resolve(__dirname,'../artifacts/verification/desktop-minimum-tun-20261104')
+  const output=path.resolve(__dirname,'../artifacts/verification/desktop-layout-44')
   fs.mkdirSync(output,{recursive:true})
   const browser=await chromium.launch({headless:true,channel:process.env.BROWSER_CHANNEL||'chrome'})
   const metrics=[],errors=[]
   try{
     const page=await browser.newPage({viewport:{width:720,height:520}})
     page.on('pageerror',error=>errors.push(error.message))
-    await page.goto((process.env.UI_PREVIEW_ORIGIN||'http://127.0.0.1:5196')+'/ui-component-frame.html?component=kernel')
-    await page.waitForSelector('.lab-target')
+    await page.goto((process.env.UI_PREVIEW_ORIGIN||'http://127.0.0.1:5196')+'/ui-component-frame.html?component=selection')
+    page.setDefaultTimeout(4500)
+    await page.waitForSelector('.studio44')
     await page.addStyleTag({content:'.lab-target{outline:none!important}'})
     await page.evaluate(()=>{
       const fetch=window.fetch
@@ -45,22 +46,20 @@ const path=require('node:path')
     }
     await nav('代理')
     await page.getByRole('button',{name:'刷新节点列表',exact:true}).click()
-    await page.waitForFunction(()=>document.querySelectorAll('.proxy-group').length===3)
-    await page.waitForSelector('.proxy-group')
-    assert.equal(await page.locator('.proxy-node-card').count(),0,'groups start folded')
-    assert.equal(await page.locator('.group-fold-toggle[aria-expanded=false]').count(),3)
+    await page.waitForFunction(()=>document.querySelectorAll('.strategy-tabs button').length===3)
+    assert.equal(await page.locator('.proxy-group').count(),1)
     assert.equal(await page.locator('.delay-toolbar').isVisible(),false)
     await page.getByRole('button',{name:'测速选项',exact:true}).click()
     assert.equal(await page.locator('.delay-toolbar').isVisible(),true)
     await page.getByRole('button',{name:'测速选项',exact:true}).click()
     assert.equal(await page.locator('.delay-toolbar').isVisible(),false)
     await page.locator('.desk-content').evaluate(element=>element.scrollTop=0)
-    await page.screenshot({path:path.join(output,'proxies-collapsed-720.png')})
-    await page.locator('.group-fold-toggle').first().click()
+    await page.screenshot({path:path.join(output,'proxies-default-720.png')})
+    await page.locator('.strategy-tabs button').nth(1).click()
     await page.waitForSelector('.proxy-node-card')
     assert.equal(await page.locator('.proxy-node-card').count(),36)
-    await nav('概览');await nav('代理')
-    assert.equal(await page.locator('.group-fold-toggle[aria-expanded=true]').count(),1,'fold choice survives remount')
+    await nav('首页');await nav('代理')
+    assert.equal(await page.locator('.strategy-tabs [aria-pressed=true]').textContent(),'自动选择')
     for(const [width,height] of [[576,520],[640,520],[720,520],[840,760],[1280,860]]){
       await page.setViewportSize({width,height})
       await page.waitForTimeout(150)
@@ -75,20 +74,18 @@ const path=require('node:path')
         const grid=document.querySelector('.node-grid'),card=document.querySelector('.proxy-node-card')
         return {columns:getComputedStyle(grid).gridTemplateColumns.split(' ').length,
           cardHeight:card.getBoundingClientRect().height,nodeFont:getComputedStyle(card.querySelector('strong')).fontSize,
-          foldedHeight:document.querySelectorAll('.proxy-group')[1].getBoundingClientRect().height,
           toolbarBottom:document.querySelector('.proxy-group').getBoundingClientRect().top,
           mobile:document.documentElement.hasAttribute('data-mobile-tier')}
       })
       assert.equal(geometry.mobile,false)
       assert.ok(geometry.columns>=(width>=720?3:2),JSON.stringify({width,...geometry}))
-      if(width<=840)assert.ok(geometry.toolbarBottom<=230,JSON.stringify({width,...geometry}))
+      if(width<=840)assert.ok(geometry.toolbarBottom+2*geometry.cardHeight+10<=height,JSON.stringify({width,...geometry}))
       assert.ok(geometry.cardHeight<=80,JSON.stringify({width,...geometry}))
-      assert.ok(geometry.foldedHeight<=90,JSON.stringify({width,...geometry}))
       await page.locator('.desk-content').evaluate(element=>element.scrollTop=0)
       await page.screenshot({path:path.join(output,`proxies-${width}.png`)})
       const current={width,height,proxies:geometry,benchmarkHeight}
       metrics.push(current)
-      for(const [label,id] of [['概览','home'],['订阅','subscriptions'],['模块','modules'],['代理','proxies'],['连接','connections'],['配置工作台','studio'],['设置与日志','settings']]){
+      for(const [label,id] of [['首页','home'],['订阅','subscriptions'],['分流','modules'],['代理','proxies'],['连接','connections'],['设置','settings']]){
         await nav(label)
         await page.waitForFunction(id=>document.querySelector('.desk').dataset.uiPage===id,id)
         const overflow=await page.evaluate(()=>{
@@ -98,7 +95,7 @@ const path=require('node:path')
         assert.ok(overflow.document<=2&&overflow.content<=2,JSON.stringify({width,id,overflow}))
         if(id==='subscriptions'){
           const sizes=await page.locator('.profile-card,.add-profile').evaluateAll(cards=>cards.map(card=>({width:card.getBoundingClientRect().width,height:card.getBoundingClientRect().height})))
-          if(width===720)assert.ok(sizes.every(card=>card.width<400),JSON.stringify(sizes))
+          assert.ok(sizes.every(card=>card.width<=width&&card.height>0),JSON.stringify(sizes))
           assert.equal(await page.getByRole('button',{name:'打开订阅文件夹',exact:true}).count(),1)
           await page.getByRole('button',{name:'打开订阅文件夹',exact:true}).click()
           await page.screenshot({path:path.join(output,`subscriptions-${width}.png`)})

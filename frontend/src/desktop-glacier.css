@@ -1,0 +1,89 @@
+/* V17 Glacier Blue. Scope to the native desktop shell. */
+.desk.studio44 {
+  --blue:#3156e9;
+  --paper:#fff;
+  --canvas:#f9faff;
+  --rail:var(--paper);
+  --fg:#151d3c;
+  --sub:#555f78;
+  --soft:#eff2fd;
+  --stroke:#dce2fc;
+  --tint44:#dee4fc;
+  --mint:#087861;
+  --corner:16px;
+  --side:132px;
+  --card-shadow:0 2px 7px #233e860d;
+  font-family:Inter,"Segoe UI","Microsoft YaHei UI",sans-serif;
+}
+@media(prefers-color-scheme:dark){
+  .desk.studio44{
+    --blue:#9bb6ff;--paper:#191e2d;--canvas:#171a29;
+    --fg:#eef1ff;--sub:#bdc6db;--soft:#202639;
+    --stroke:#34405c;--tint44:#313955;--mint:#8fffe2;
+    --card-shadow:0 2px 7px #07091921;
+  }
+}
+.studio44 .shell-brand{left:calc(var(--side) / 2 - 19px)!important}
+.studio44 .liquid-dock-shell .liquid-dock{
+  padding:10px 9px!important;max-height:380px!important;align-items:center;
+}
+.studio44 .liquid-dock .dock-item{
+  flex-direction:row!important;justify-content:flex-start!important;
+  gap:11px!important;padding:0 13px!important;height:39px!important;border-radius:24px!important;
+}
+.studio44 .liquid-dock .dock-item svg{
+  width:18px!important;height:18px!important;padding:0;background:none;flex:none;
+}
+.studio44 .liquid-dock .dock-item .dock-label{font-size:13px!important;white-space:nowrap}
+.studio44 .liquid-dock .dock-item:hover{background:var(--soft)!important}
+.studio44 .liquid-dock .dock-item.chosen{
+  color:var(--paper)!important;background:var(--blue)!important;box-shadow:0 3px 8px #3156e926!important
+}
+.studio44 .desk-card,.studio44 .metrics44>*{box-shadow:var(--card-shadow)!important}
+.studio44 .metrics44{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.9fr) minmax(0,.9fr)}
+.studio44 .state44{
+  background:linear-gradient(110deg,var(--tint44),var(--soft))!important;
+  padding:9px 84px 9px 16px;color:var(--fg);border-radius:21px!important;
+}
+.studio44 .state44 .signal-lines{display:none}
+.studio44 .state44 small{color:var(--sub)}
+.studio44 .state44 .profile44{color:var(--fg);font-size:16px}
+.studio44 .state44 .profile44:hover{color:var(--blue)}
+.studio44 .state44 small i.live{background:var(--mint);box-shadow:0 0 0 4px color-mix(in srgb,var(--mint) 13%,transparent)}
+.studio44 .state44:before{
+  content:"";position:absolute;right:0;top:50%;width:92px;height:92px;transform:translateY(-50%);
+  border-radius:50%;box-shadow:0 0 0 12px #ffffff30,0 0 0 25px #ffffff18;z-index:-1;
+}
+.studio44 .state44 .power44{
+  left:auto;right:19px;width:54px;height:54px;color:var(--paper)!important;
+  background:transparent!important;box-shadow:none;isolation:isolate;
+}
+.studio44 .power44:before{content:"";position:absolute;inset:0;z-index:-1;background:var(--blue);clip-path:polygon(99.5% 50.0%,99.0% 52.6%,97.5% 55.0%,95.7% 57.2%,94.0% 59.4%,93.0% 61.5%,92.8% 63.9%,93.2% 66.6%,93.6% 69.4%,93.7% 72.3%,92.9% 74.8%,91.1% 76.7%,88.6% 78.1%,85.9% 79.1%,83.4% 80.1%,81.5% 81.5%,80.1% 83.4%,79.1% 85.9%,78.1% 88.6%,76.7% 91.1%,74.8% 92.9%,72.3% 93.7%,69.4% 93.6%,66.6% 93.2%,63.9% 92.8%,61.5% 93.0%,59.4% 94.0%,57.2% 95.7%,55.0% 97.5%,52.6% 99.0%,50.0% 99.5%,47.4% 99.0%,45.0% 97.5%,42.8% 95.7%,40.6% 94.0%,38.5% 93.0%,36.1% 92.8%,33.4% 93.2%,30.6% 93.6%,27.7% 93.7%,25.3% 92.9%,23.3% 91.1%,21.9% 88.6%,20.9% 85.9%,19.9% 83.4%,18.5% 81.5%,16.6% 80.1%,14.1% 79.1%,11.4% 78.1%,8.9% 76.7%,7.1% 74.8%,6.3% 72.3%,6.4% 69.4%,6.8% 66.6%,7.2% 63.9%,7.0% 61.5%,6.0% 59.4%,4.3% 57.2%,2.5% 55.0%,1.0% 52.6%,0.5% 50.0%,1.0% 47.4%,2.5% 45.0%,4.3% 42.8%,6.0% 40.6%,7.0% 38.5%,7.2% 36.1%,6.8% 33.4%,6.4% 30.6%,6.3% 27.7%,7.1% 25.3%,8.9% 23.3%,11.4% 21.9%,14.1% 20.9%,16.6% 19.9%,18.5% 18.5%,19.9% 16.6%,20.9% 14.1%,21.9% 11.4%,23.3% 8.9%,25.2% 7.1%,27.7% 6.3%,30.6% 6.4%,33.4% 6.8%,36.1% 7.2%,38.5% 7.0%,40.6% 6.0%,42.8% 4.3%,45.0% 2.5%,47.4% 1.0%,50.0% 0.5%,52.6% 1.0%,55.0% 2.5%,57.2% 4.3%,59.4% 6.0%,61.5% 7.0%,63.9% 7.2%,66.6% 6.8%,69.4% 6.4%,72.3% 6.3%,74.8% 7.1%,76.7% 8.9%,78.1% 11.4%,79.1% 14.1%,80.1% 16.6%,81.5% 18.5%,83.4% 19.9%,85.9% 20.9%,88.6% 21.9%,91.1% 23.3%,92.9% 25.3%,93.7% 27.7%,93.6% 30.6%,93.2% 33.4%,92.8% 36.1%,93.0% 38.5%,94.0% 40.6%,95.7% 42.8%,97.5% 45.0%,99.0% 47.4%)}
+.studio44 .route44{background:var(--tint44)!important;border-radius:24px!important;padding:4px 6px;gap:3px}
+.studio44 .route44 button{border-radius:20px;font-weight:600}
+.studio44 .route44 button[aria-pressed=true]{background:var(--paper)!important;color:var(--blue)!important;box-shadow:var(--card-shadow)}
+.studio44 .metrics44 .switch44{border-radius:13px!important}
+.studio44 .switch44[aria-checked=false] i{background:color-mix(in srgb,var(--sub) 58%,var(--soft))}
+.studio44 .strategy-tabs,.studio44 .settings-tabs{
+  background:var(--tint44)!important;border:none!important;padding:4px!important;border-radius:22px!important
+}
+.studio44 .strategy-tabs button,.studio44 .settings-tabs button{
+  border:none!important;padding:6px 14px!important;border-radius:20px!important;color:var(--sub)!important;
+}
+.studio44 .strategy-tabs button[aria-pressed=true],.studio44 .settings-tabs button[aria-selected=true]{
+  background:var(--paper)!important;color:var(--blue)!important;box-shadow:var(--card-shadow)!important
+}
+.studio44 .desk-card .section-head h2 svg,.studio44 .desk-card h2>svg{color:var(--blue)}
+.studio44 .desk-switch.on{background:var(--blue)!important}
+.studio44 .bandwidth-plot .download-line{stroke:var(--blue)!important}
+.studio44 .bandwidth-plot .upload-line{stroke:#10bfa8!important}
+.studio44 #download-fill stop{stop-color:var(--blue)}
+.studio44 #upload-fill stop{stop-color:#10bfa8}
+@media(max-width:800px){
+ .desk.studio44{--side:105px;--corner:14px}
+ .studio44 .liquid-dock .dock-item{padding:0 8px!important;gap:6px!important}
+ .studio44 .liquid-dock .dock-item .dock-label{font-size:12px!important}
+}
+@media(max-width:800px) and (min-width:1px){
+ :lang(en) .desk.studio44{--side:124px}
+}

@@ -6,12 +6,22 @@ import { t } from './i18n'
 import { Power, ExternalLink, LogOut } from 'lucide-vue-next'
 type State={enabled:boolean;can_start:boolean;routing_mode:string;proxy_mode:string;busy:boolean}
 const state=ref<State>(),error=ref(''),pending=ref(false)
-let timer:ReturnType<typeof setInterval>,reading=false
-async function refresh(){if(reading||!isDesktop)return;reading=true;try{state.value=await invoke<State>('tray_menu_state');error.value=''}catch(e){error.value=String(e)}finally{reading=false}}
+let timer:ReturnType<typeof setInterval>|undefined,reading=false
+async function refresh(){if(reading||!isDesktop||document.hidden)return;reading=true;try{state.value=await invoke<State>('tray_menu_state');error.value=''}catch(e){error.value=String(e)}finally{reading=false}}
 async function action(action:string){if(pending.value)return;pending.value=true;try{if(isDesktop)await invoke('tray_menu_action',{action});await refresh()}catch(e){error.value=String(e)}finally{pending.value=false}}
 function key(event:KeyboardEvent){if(event.key==='Escape'){void action('hide');return}if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();const buttons=Array.from(document.querySelectorAll<HTMLButtonElement>('.tray-panel button:not(:disabled)'));const index=buttons.indexOf(document.activeElement as HTMLButtonElement);const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:(index+(event.key==='ArrowUp'?-1:1)+buttons.length)%buttons.length;buttons[next]?.focus()}}
-onMounted(()=>{void refresh();timer=setInterval(refresh,800);document.addEventListener('keydown',key)})
-onUnmounted(()=>{clearInterval(timer);document.removeEventListener('keydown',key)})
+function resume(){
+ clearInterval(timer)
+ if(!document.hidden&&document.hasFocus()){void refresh();timer=setInterval(refresh,800)}
+}
+onMounted(()=>{
+ document.addEventListener('visibilitychange',resume)
+ window.addEventListener('focus',resume)
+ window.addEventListener('blur',resume)
+ document.addEventListener('keydown',key)
+ resume()
+})
+onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitychange',resume);window.removeEventListener('focus',resume);window.removeEventListener('blur',resume);document.removeEventListener('keydown',key)})
 </script>
 <template>
  <main class="tray-panel" :aria-label="t('托盘菜单')">

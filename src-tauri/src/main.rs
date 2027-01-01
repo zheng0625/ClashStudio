@@ -2,6 +2,8 @@
 
 use reqwest::blocking::Client;
 mod desktop;
+#[cfg(windows)]
+mod webview_power;
 #[cfg(any(target_os="linux", test))]
 mod linux_autostart;
 #[cfg(target_os="linux")]
@@ -128,6 +130,28 @@ fn system_locale() -> &'static str {
     }
 }
 
+fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let mut main_config = app.config().app.windows[0].clone();
+    // Work areas are physical pixels. Window config uses logical pixels.
+    if let Ok(Some(monitor)) = app.primary_monitor() {
+        let available = monitor.work_area().size.height as f64 / monitor.scale_factor();
+        let minimum = main_config.min_height.unwrap_or_default();
+        main_config.height = main_config.height.min((available - 24.0).max(minimum));
+    }
+    let mut window = tauri::WebviewWindowBuilder::from_config(app, &main_config)?;
+    window = window.data_directory(paths::data_dir().join("webview2"));
+    static SESSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let session = SESSION.get_or_init(|| uuid::Uuid::new_v4().to_string());
+    let main = window.visible(cfg!(windows) || !desktop::background_requested())
+        .initialization_script(format!(
+            "window.__CLASH_SYSTEM_LANGUAGE__ = {:?}; window.__studioSession = {:?};",
+            system_locale(), session
+        )).build()?;
+    #[cfg(windows)] webview_power::attach(&main);
+    #[cfg(not(windows))] let _ = main;
+    Ok(())
+}
+
 fn begin_shutdown(app: tauri::AppHandle) {
     if let Some(flag) = app.try_state::<Shutdown>() {
         if flag.0.swap(true, Ordering::SeqCst) { return; }
@@ -157,18 +181,6 @@ fn open_subscription_folder() -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Serialize)]
-struct DesktopInfo { backend_base: String, version: &'static str, desktop: bool }
-
-#[tauri::command]
-async fn desktop_info(startup: State<'_, Startup>) -> Result<DesktopInfo, String> {
-    let startup = startup.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let backend = startup.wait()?;
-        Ok(DesktopInfo { backend_base: backend.base.clone(), version: env!("CARGO_PKG_VERSION"), desktop: true })
-    }).await.map_err(|e| e.to_string())?
-}
-
 #[tauri::command]
 async fn backend_request(startup: State<'_, Startup>, path: String, method: String, body: Option<Value>) -> Result<Value, String> {
     if !allowed_path(&path) {
@@ -190,7 +202,9 @@ async fn backend_request(startup: State<'_, Startup>, path: String, method: Stri
         let response = request.send().map_err(|_| "本机配置服务暂时无法连接".to_string())?;
         let status = response.status().as_u16();
         let payload: Value = response.json().map_err(|_| "本机服务返回了无效响应".to_string())?;
-        Ok(serde_json::json!({"status": status, "data": payload}))
+        let mut reply = serde_json::json!({"status": status});
+        reply["data"] = payload;
+        Ok(reply)
     }).await.map_err(|e| e.to_string())?
 }
 
@@ -307,6 +321,7 @@ fn main() {
             desktop::show(app);
         }))
         .setup(move |app| {
+            #[cfg(windows)] app.manage(webview_power::State::default());
             app.manage(Shutdown(AtomicBool::new(false)));
             if std::env::args().any(|arg| arg == "--quit") { app.handle().exit(0); return Ok(()); }
             fs::create_dir_all(paths::data_dir())?;
@@ -317,7 +332,7 @@ fn main() {
             app.manage(startup.clone());
             desktop::start_tray_sync(app.handle().clone());
             startup_log(started, "backend_start");
-            // Start Python concurrently with WebView creation; never wait on the UI thread.
+            // The native service also runs when the UI has not been created.
             std::thread::spawn(move || {
                 let result = start_backend(&startup.0.cancelled).map(Arc::new).map_err(|error| error.to_string());
                 match &result {
@@ -326,10 +341,12 @@ fn main() {
                 }
                 if let Ok(mut slot) = startup.0.result.lock() { *slot = Some(result); startup.0.changed.notify_all(); }
             });
-            let mut window = tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?;
-            window = window.data_directory(paths::data_dir().join("webview2"));
-            window.visible(!desktop::background_requested()).initialization_script(format!("window.__CLASH_SYSTEM_LANGUAGE__ = {:?};", system_locale())).build()?;
-            startup_log(started, "window_created");
+            if !cfg!(windows) || !desktop::background_requested() {
+                create_main_window(app.handle())?;
+                startup_log(started, "window_created");
+            } else {
+                startup_log(started, "background_without_webview");
+            }
             #[cfg(windows)] {
                 // Lets the stop shortcut identify this installation even when
                 // Windows hides an elevated process's executable path.
@@ -339,9 +356,15 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![backend_request, desktop_info, startup_status, system_locale, restart_elevated, quit_app, open_subscription_folder, desktop::desktop_preferences, desktop::set_desktop_preferences, desktop::set_desktop_language, desktop::close_desktop, desktop::desktop_ready, desktop::tray_menu_state, desktop::tray_menu_action])
+        .invoke_handler(tauri::generate_handler![backend_request, startup_status, system_locale, restart_elevated, quit_app, open_subscription_folder, desktop::desktop_preferences, desktop::set_desktop_preferences, desktop::set_desktop_language, desktop::close_desktop, desktop::desktop_ready, desktop::tray_menu_state, desktop::tray_menu_action])
         .build(tauri::generate_context!()).expect("Unable to launch Clash Studio");
     app.run(|app, event| {
+        #[cfg(windows)]
+        if let tauri::RunEvent::ExitRequested { code: None, api, .. } = &event {
+            if webview_power::parked(app) && !app.state::<Shutdown>().0.load(Ordering::SeqCst) {
+                api.prevent_exit();
+            }
+        }
         if matches!(event, tauri::RunEvent::Exit) {
             if let Some(startup) = app.try_state::<Startup>() { startup.stop(); }
             let path = paths::data_dir().join("desktop-instance.json");

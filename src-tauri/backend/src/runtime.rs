@@ -54,7 +54,7 @@ struct State {
     traffic: Value,
     raw: [u64; 2],
     offset: [u64; 2],
-    connections: Option<(Instant, u32, Value)>,
+    connection_totals: Option<(Instant, u32, crate::traffic::Totals, f64)>,
     choices_signature: Option<Value>,
 }
 pub struct Runtime {
@@ -65,6 +65,8 @@ pub struct Runtime {
     pub executable: PathBuf,
     pub preferences: Mutex<Settings>,
     pub lifecycle: Mutex<()>,
+    // Keep snapshots ordered without holding the core state lock during network I/O.
+    sampling: Mutex<()>,
     state: Mutex<State>,
     pub elevation: Mutex<platform::Elevation>,
     pub proxy: platform::Proxy,
@@ -105,6 +107,7 @@ impl Runtime {
             executable: executable.into(),
             preferences: Mutex::new(settings),
             lifecycle: Mutex::new(()),
+            sampling: Mutex::new(()),
             state: Mutex::new(State {
                 process: None,
                 controller: 0,
@@ -120,7 +123,7 @@ impl Runtime {
                 traffic: json!({"running":false,"session":"","upload":0,"download":0,"connections":0}),
                 raw: [0; 2],
                 offset: [0; 2],
-                connections: None,
+                connection_totals: None,
                 choices_signature: None,
             }),
             elevation: Mutex::new(platform::Elevation::new(root, data)),
@@ -222,7 +225,7 @@ impl Runtime {
     pub fn invalidate(&self) {
         let mut state = self.state.lock().unwrap();
         state.egress += 1;
-        state.connections = None;
+        state.connection_totals = None;
     }
     pub fn identity(&self) -> Value {
         let mut state = self.state.lock().unwrap();
@@ -281,13 +284,13 @@ impl Runtime {
             Err(_) => self.proxy_cache.lock().unwrap().1["confirmed"] = json!(false),
         }
     }
-    pub fn request(
+    fn request_reader(
         &self,
         method: &str,
         path: &str,
         body: Option<&Value>,
         timeout: Duration,
-    ) -> Result<Value> {
+    ) -> Result<(u32, reqwest::blocking::Response)> {
         let (pid, controller, secret) = {
             let mut state = self.state.lock().unwrap();
             if !state.process.as_mut().is_some_and(Process::alive) {
@@ -311,10 +314,20 @@ impl Runtime {
         if let Some(body) = body {
             request = request.json(body);
         }
-        let mut response = request
+        let response = request
             .send()
             .and_then(reqwest::blocking::Response::error_for_status)
             .map_err(|_| Error::new(502, "内核请求失败，操作未确认成功；请检查配置和内核状态"))?;
+        Ok((pid, response))
+    }
+    pub fn request(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        timeout: Duration,
+    ) -> Result<Value> {
+        let (pid, mut response) = self.request_reader(method, path, body, timeout)?;
         let mut bytes = Vec::new();
         response
             .by_ref()
@@ -531,7 +544,7 @@ impl Runtime {
                 state.composed = composed.clone();
                 state.row = row.clone();
                 state.egress += 1;
-                state.connections = None;
+                state.connection_totals = None;
             }
             self.event(&format!(
                 "已应用「{}」v{} · 模块版本 {}",
@@ -635,7 +648,7 @@ impl Runtime {
             state.process = Some(process);
             state.raw = [0; 2];
             state.offset = [0; 2];
-            state.connections = None;
+            state.connection_totals = None;
             state.traffic = json!({"running":true,"session":state.process.as_ref().unwrap().pid().to_string(),"upload":0,"download":0,"connections":0});
         }
         let deadline = Instant::now() + Duration::from_secs(15);
@@ -719,7 +732,7 @@ impl Runtime {
             state.active = old.active.clone();
             state.row = old.row.clone();
             state.composed = old.composed.clone();
-            state.connections = None;
+            state.connection_totals = None;
             state.egress += 1;
             Ok(())
         })();
@@ -806,7 +819,7 @@ impl Runtime {
         state.active = Value::Null;
         state.row = Value::Null;
         state.composed = Value::Null;
-        state.connections = None;
+        state.connection_totals = None;
         state.choices_signature = None;
         state.egress += 1;
         state.traffic["running"] = json!(false);
@@ -829,52 +842,62 @@ impl Runtime {
         }
     }
     pub fn connections(&self) -> Result<Value> {
+        let _sample = self.sampling.lock().unwrap();
         if !self.alive() {
             return Ok(
                 json!({"connections":[],"uploadTotal":0,"downloadTotal":0,"session":"","sampled_at":util::now(),"stale":false}),
             );
         }
         let pid = self.pid();
-        {
-            let state = self.state.lock().unwrap();
-            if let Some((at, session, value)) = &state.connections {
-                if *session == pid && at.elapsed() < Duration::from_millis(900) {
-                    return Ok(value.clone());
-                }
-            }
-        }
         let mut value = self.request("GET", "/connections", None, Duration::from_secs(2))?;
+        let sampled = util::now();
         value["session"] = json!(pid.to_string());
-        value["sampled_at"] = json!(util::now());
+        value["sampled_at"] = json!(sampled);
         value["stale"] = json!(false);
-        if self.pid() != pid {
-            return Err(Error::conflict());
-        }
         let mut state = self.state.lock().unwrap();
-        if !state
-            .process
-            .as_mut()
-            .is_some_and(|p| p.pid() == pid && p.alive())
-        {
+        if !state.process.as_mut().is_some_and(|p| p.pid() == pid && p.alive()) {
             return Err(Error::conflict());
         }
-        state.connections = Some((Instant::now(), pid, value.clone()));
+        if let (Some(upload_total), Some(download_total)) =
+            (value["uploadTotal"].as_u64(), value["downloadTotal"].as_u64())
+        {
+            let totals = crate::traffic::Totals {
+                upload_total, download_total,
+                connections: config::array(&value["connections"]).len(),
+            };
+            state.connection_totals = Some((Instant::now(), pid, totals, sampled));
+        }
         Ok(value)
     }
+
     pub fn traffic(&self) -> Result<Value> {
-        if self.alive() {
-            let sample = self.connections()?;
-            let mut state = self.state.lock().unwrap();
-            for (i, key) in ["upload", "download"].iter().enumerate() {
-                let raw = sample[format!("{key}Total")].as_u64().unwrap_or(0);
-                if raw < state.raw[i] {
-                    state.offset[i] += state.raw[i];
-                }
-                state.raw[i] = raw;
+        let _sample = self.sampling.lock().unwrap();
+        if !self.alive() { return Ok(self.state.lock().unwrap().traffic.clone()); }
+        let pid = self.pid();
+        let cached = self.state.lock().unwrap().connection_totals;
+        let (at, totals, sampled) = match cached {
+            Some((at, session, totals, sampled))
+                if session == pid && at.elapsed() < Duration::from_millis(900) => (at, totals, sampled),
+            _ => {
+                let (session, response) = self.request_reader("GET", "/connections", None, Duration::from_secs(2))?;
+                if session != pid { return Err(Error::conflict()); }
+                let totals = crate::traffic::read(response)?;
+                (Instant::now(), totals, util::now())
             }
-            state.traffic = json!({"running":true,"session":sample["session"],"upload":state.raw[0]+state.offset[0],"download":state.raw[1]+state.offset[1],"connections":config::array(&sample["connections"]).len(),"sampled_at":sample["sampled_at"],"stale":false});
+        };
+        let mut state = self.state.lock().unwrap();
+        if !state.process.as_mut().is_some_and(|p| p.pid() == pid && p.alive()) {
+            return Err(Error::conflict());
         }
-        Ok(self.state.lock().unwrap().traffic.clone())
+        state.connection_totals = Some((at, pid, totals, sampled));
+        for (i, raw) in [totals.upload_total, totals.download_total].into_iter().enumerate() {
+            if raw < state.raw[i] { state.offset[i] += state.raw[i]; }
+            state.raw[i] = raw;
+        }
+        state.traffic = json!({"running":true,"session":pid.to_string(),
+            "upload":state.raw[0]+state.offset[0],"download":state.raw[1]+state.offset[1],
+            "connections":totals.connections,"sampled_at":sampled,"stale":false});
+        Ok(state.traffic.clone())
     }
     pub fn change_routing(&self, mode: &str) -> Result<Value> {
         if !["rule", "global", "direct"].contains(&mode) {

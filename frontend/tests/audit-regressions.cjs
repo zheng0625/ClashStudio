@@ -20,7 +20,6 @@ function moduleUnderTest(name,overrides={},globals={}){
   vm.runInContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,context,{filename:name})
   return exports
 }
-const {composeEditorRules}=moduleUnderTest('config-rules.ts')
 function setup(name,props,api,bindings,extra={}){
   const events=[]
   const {descriptor}=parse(fs.readFileSync(path.join(root,name),'utf8'))
@@ -29,72 +28,11 @@ function setup(name,props,api,bindings,extra={}){
   const context=vm.createContext({...Vue,console,JSON,Number,Math,Date,Set,Map,Promise,
     setTimeout:()=>1,clearTimeout:()=>{},setInterval:()=>1,clearInterval:()=>{},
     onMounted:()=>{},onUnmounted:()=>{},useId:()=> 'fixture',defineProps:()=>props,defineEmits:()=>((...args)=>events.push(args)),
-    api,t:s=>s,message:s=>s,locale:Vue.ref('en'),isDesktop:false,confirmDialog:async()=>true,composeEditorRules,...extra})
+    api,inactive:()=>false,t:s=>s,message:s=>s,locale:Vue.ref('en'),isDesktop:false,confirmDialog:async()=>true,...extra})
   scope.run(()=>vm.runInContext(ts.transpileModule(source+'\nglobalThis.bindings={'+bindings+'};',{
     compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText,context,{filename:name}))
   return {...context.bindings,events,dispose:()=>scope.stop()}
 }
-function subscription(count=1){
-  return {id:'a',title:'Original',revision:1,enabled:true,interval_minutes:60,
-    source:{proxies:Array.from({length:count},(_,i)=>({name:'node-'+i,type:'ss'})),rules:[]},
-    edits:{proxy_renames:{},excluded_proxies:[],group_overrides:{},deleted_groups:[],new_groups:[],removed_rules:[],added_rules:[],rule_order:[],ai_routing:null},
-    preview:{errors:[],warnings:[],yaml:'',config:{}}}
-}
-
-test('publish submits one validated snapshot and retains edits entered before the response',async()=>{
-  const sub=subscription();let finish,submitted,validated
-  const editor=setup('ConfigEditor.vue',{subscription:sub},async(url,method,body)=>{
-    if(url.endsWith('/preview')){validated=clone(body.edits);return clone(sub.preview)}
-    if(url.endsWith('/edits')){submitted=clone(body.edits);return new Promise(resolve=>finish=()=>resolve({...clone(sub),revision:2,edits:submitted}))}
-    throw Error(url)
-  },'edits,current,dirty,busy,publish')
-  try{
-    editor.edits.value.proxy_renames['node-0']='First';await Vue.nextTick()
-    const request=editor.publish();await tick();assert.equal(editor.busy.value,true)
-    editor.edits.value.proxy_renames['node-0']='Second';await Vue.nextTick()
-    finish();await request;await Vue.nextTick()
-    assert.deepEqual(submitted,validated)
-    assert.equal(editor.current.value.edits.proxy_renames['node-0'],'First')
-    assert.equal(editor.edits.value.proxy_renames['node-0'],'Second')
-    assert.equal(editor.dirty.value,true)
-    assert.equal(editor.busy.value,false)
-    assert.equal(editor.events.filter(e=>e[0]==='dirty').at(-1)[1],true)
-  }finally{editor.dispose()}
-})
-
-test('failed publish retains the draft and releases the saving state',async()=>{
-  const sub=subscription()
-  const editor=setup('ConfigEditor.vue',{subscription:sub},async url=>{
-    if(url.endsWith('/preview'))return clone(sub.preview)
-    throw Error('save failed')
-  },'edits,dirty,busy,publish,error')
-  try{
-    editor.edits.value.proxy_renames['node-0']='Draft';await Vue.nextTick();await editor.publish()
-    assert.equal(editor.error.value,'save failed');assert.equal(editor.dirty.value,true);assert.equal(editor.busy.value,false)
-    assert.equal(editor.edits.value.proxy_renames['node-0'],'Draft')
-  }finally{editor.dispose()}
-})
-
-test('metadata and sharing drafts participate in navigation protection and survive other saves',async()=>{
-  const sub=subscription(),network={enabled:false,port:8767,selected_host:'',addresses:[],running:false}
-  const editor=setup('ConfigEditor.vue',{subscription:sub},async(url,method,body)=>{
-    if(url==='/api/network')return {...network,...(body||{})}
-    if(url.endsWith('/preview'))return clone(sub.preview)
-    if(url.endsWith('/edits'))return {...clone(sub),revision:2,edits:clone(body.edits)}
-    if(method==='PATCH')return {...clone(sub),revision:3,...clone(body)}
-    throw Error(url)
-  },'edits,meta,networkForm,metaDirty,networkDirty,unsaved,publish,saveMeta,loadNetwork,saveNetwork')
-  try{
-    await editor.loadNetwork();editor.meta.value.title='Unsaved title';assert.equal(editor.unsaved.value,true)
-    editor.networkForm.value.port=9000;assert.equal(editor.networkDirty.value,true)
-    await editor.loadNetwork();assert.equal(editor.networkForm.value.port,9000)
-    editor.edits.value.proxy_renames['node-0']='Saved node';await Vue.nextTick();await editor.publish();await Vue.nextTick()
-    assert.equal(editor.meta.value.title,'Unsaved title');assert.equal(editor.metaDirty.value,true)
-    await editor.saveMeta();assert.equal(editor.metaDirty.value,false);assert.equal(editor.unsaved.value,true)
-    await editor.saveNetwork();assert.equal(editor.unsaved.value,false)
-  }finally{editor.dispose()}
-})
-
 function settingsBackend(){
   let state={allow_lan:false,ipv6:false,mixed_port:17890,lan_auth:false,lan_username:'',lan_password:'',dns_override:{enabled:false,mode:'fake-ip',nameserver:[],fallback:[],bootstrap:[],proxy_nameserver:[],fake_ip_filter:[]}}
   const api=async(url,method,body)=>{if(method==='PUT')state=clone(body);return {settings:clone(state),lan_addresses:[],core_version:'mock',geodata:{busy:false}}}
@@ -131,59 +69,140 @@ test('desktop string rejection becomes a visible structured error; HTTP errors r
   await assert.rejects(browser.api('/api/test'),error=>error.status===409&&error.code==='CONFLICT'&&error.operationId==='op-1'&&!error.retryable)
 })
 
-test('refreshing a local subscription selects its editor and respects cancelled or failed selection',async()=>{
-  const {descriptor}=parse(fs.readFileSync(path.join(root,'Client.vue'),'utf8'))
-  const ast=ts.createSourceFile('Client.ts',descriptor.scriptSetup.content,ts.ScriptTarget.Latest,true)
-  const fn=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name.text==='refreshProfile').getText(ast)
-  for(const outcome of ['selected','cancelled','failed']){
-    const selected={value:'a'},detail={value:{id:'a'}},pages=[]
-    const ctx=vm.createContext({selected,detail,isAndroid:{value:false},t:s=>s,notify:()=>{},
-      choose:async id=>{if(outcome!=='cancelled'){selected.value=id;detail.value=outcome==='failed'?null:{id}}},go:async page=>pages.push(page)})
-    vm.runInContext(ts.transpileModule(fn,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,ctx)
-    await ctx.refreshProfile({id:'b',source_type:'file'})
-    assert.deepEqual(pages,outcome==='selected'?['studio']:[])
-    if(outcome==='selected')assert.equal(selected.value,'b')
-  }
+test('file refresh targets the original subscription, honors cancel and checks file size',async()=>{
+  const calls=[],notices=[],input={click(){}}
+  const {useSubscriptionActions}=moduleUnderTest('subscriptionActions.ts',{
+    './api':{api:async(...args)=>{calls.push(clone(args));return {}}},
+    './i18n':{t:s=>s}
+  },{document:{createElement:()=>input}})
+  const ctx=useSubscriptionActions(()=>false,async()=>{},(...args)=>notices.push(args),(_,fn)=>fn(),async()=>true)
+  await ctx.refreshProfile({id:'b',revision:9,source_type:'file'})
+  input.files=[]
+  await input.onchange()
+  input.files=[{size:8388609}]
+  await input.onchange()
+  assert.equal(notices[0][1],true)
+  assert.equal(calls.length,0)
+  input.files=[{size:10,text:async()=>'rules: []'}]
+  await input.onchange()
+  await ctx.refreshProfile({id:'a',revision:2,source_type:'url'})
+  assert.deepEqual(calls,[['/api/subscriptions/b/refresh','POST',{revision:9,yaml:'rules: []'}],['/api/subscriptions/a/refresh','POST',{revision:2}]])
 })
 
-test('linear rule composition preserves ordering, removals, deduplication and AI filtering',()=>{
-  function original(source,edits,ai,managed){
-    const available=[...source.filter(r=>!edits.removed_rules.includes(r)),...edits.added_rules]
-    const ordered=[...new Set(edits.rule_order.filter(r=>available.includes(r)))],rest=available.filter(r=>!ordered.includes(r))
-    if(!ordered.length)ordered.push(...rest);else{const final=ordered.findIndex(r=>/^(MATCH|FINAL),/i.test(r));ordered.splice(final<0?ordered.length:final,0,...rest)}
-    return [...ai,...new Set(ordered.filter(r=>!managed(r)))]
-  }
-  for(let i=0;i<120;i++){
-    const source=['DOMAIN,a,DIRECT','DOMAIN,b,REJECT','DOMAIN,c,DIRECT','MATCH,DIRECT']
-    const edits=subscription().edits
-    edits.removed_rules=i%2?[source[1]]:[];edits.added_rules=i%3?['DOMAIN,new,DIRECT',source[0]]:[]
-    edits.rule_order=i%4?[source[i%3],source[3],source[0],'missing']:[]
-    const ai=i%5?[]:['DOMAIN,ai,DIRECT'],managed=r=>!!ai.length&&r.includes(',b,')
-    assert.deepEqual(Array.from(composeEditorRules(source,edits,ai,managed)),original(source,edits,ai,managed))
+test('stop invalidates both the preview and a late apply response',async()=>{
+  for(const waiting of ['preview','apply']){
+    let release
+    const delayed=new Promise(resolve=>release=resolve),calls=[],notes=[]
+    const state={running:false},preview={profile_revision:2,workspace_revision:3,errors:[]}
+    const {useRuntimeActions}=moduleUnderTest('runtimeActions.ts',{
+      './i18n':{t:s=>s},'./api':{lifecycle:async url=>{
+        calls.push(url)
+        if(url.endsWith('stop'))return state
+        return delayed
+      }}
+    })
+    const runtime=Vue.ref(state),f=Vue.ref(false)
+    const c=useRuntimeActions({runtime,editorDirty:f,applyFailed:Vue.ref(false),selected:Vue.ref('A'),
+      mixedPort:Vue.ref(17890),runtimeReady:Vue.ref(true),tunStack:Vue.ref('mixed'),
+      effectiveProxyMode:Vue.ref('system'),isAndroid:f,perform:(_,fn)=>fn(),notify:s=>notes.push(s),
+      runtimeError:Vue.ref(''),poll:async()=>{},refreshPreview:async()=>waiting==='preview'?delayed:preview})
+    const pending=c.apply()
+    await tick()
+    await c.stop()
+    release(waiting==='preview'?preview:{running:true,active:{profile_id:'A',revision:2,workspace_revision:3}})
+    await pending
+    assert.equal(runtime.value.running,false)
+    assert.equal(calls.at(-1),'/api/client/runtime/stop')
+    assert.equal(notes.length,1)
   }
 })
-
-test('node and rule pagination bounds rows, retains rule priority and clamps after filtering',async()=>{
-  const sub=subscription(250);sub.source.rules=Array.from({length:250},(_,i)=>`DOMAIN,host-${i},DIRECT`)
-  const editor=setup('ConfigEditor.vue',{subscription:sub},async()=>{},'nodePage,rulePage,pagedNodes,pagedRules,nodePages,rulePages,search,tab')
-  try{
-    assert.equal(editor.pagedNodes.value.length,100);editor.nodePage.value=2;assert.equal(editor.pagedNodes.value.length,50)
-    editor.rulePage.value=1;assert.equal(editor.pagedRules.value[0].index,100)
-    editor.search.value='node-249';await Vue.nextTick()
-    assert.equal(editor.nodePage.value,0);assert.equal(editor.pagedNodes.value.length,1)
-    assert.equal(editor.rulePage.value,0);assert.equal(editor.pagedRules.value.length,0)
-  }finally{editor.dispose()}
+test('preview tokens reject out-of-order results and catalog freshness includes both revisions',()=>{
+  const {createRequestGate,catalogFresh}=moduleUnderTest('requestState.ts')
+  const gate=createRequestGate(),first=gate.next(),second=gate.next()
+  assert.equal(first(),false);assert.equal(second(),true)
+  const entry={key:'x',profile_revision:1,workspace_revision:2}
+  assert.equal(catalogFresh(entry,1,2,120,true),true)
+  assert.equal(catalogFresh(entry,2,2,120,true),false)
+  assert.equal(catalogFresh(entry,1,3,120,true),false)
+  assert.equal(catalogFresh(entry,1,2,5100,true),false)
+})
+test('failed refresh reloads metadata and recovery requires confirmation and revision',async()=>{
+  const calls=[];let loaded=0,ok=false
+  const {useSubscriptionActions}=moduleUnderTest('subscriptionActions.ts',{
+    './i18n':{t:s=>s},'./api':{api:async(path,method,body)=>{
+      calls.push([path,method,body])
+      if(path.endsWith('/refresh'))throw new Error('bad source')
+      if(path.endsWith('/history'))return [{id:4}]
+      return {}
+    }}})
+  const actions=useSubscriptionActions(()=>false,async()=>{loaded++},()=>{},(_,f)=>f(),async()=>ok)
+  const p={id:'A',revision:2,source_type:'url'}
+  await assert.rejects(actions.refreshProfile(p),/bad source/)
+  assert.equal(loaded,1)
+  await actions.recover(p,true);assert.equal(calls.length,1)
+  ok=true;p.revision++
+  await actions.recover(p,false)
+  assert.equal(calls.at(-1)[0],'/api/subscriptions/A/history/4/restore')
+  assert.equal(calls.at(-1)[2].revision,3)
+  await actions.recover(p,true)
+  assert.equal(calls.at(-1)[0],'/api/subscriptions/A/edits')
+  assert.equal(calls.at(-1)[2].revision,3)
+})
+test('lifecycle timeout requests cancellation of the active apply job',async()=>{
+  const calls=[]
+  const {lifecycle}=moduleUnderTest('api.ts',{'./android':{}},{
+    navigator:{userAgent:'test'},window:{},fetch:async(url,init)=>{
+      calls.push([url,init?.method])
+      return {ok:true,status:200,json:async()=>({operation_id:'abc',phase:'running'}),text:async()=>'{"operation_id":"abc","phase":"running"}'}
+    },setTimeout:(fn,ms)=>setTimeout(fn,ms===250?100:5)})
+  await assert.rejects(lifecycle('/api/client/runtime/apply',{}),e=>e.code==='OPERATION_TIMEOUT')
+  assert.equal(calls.at(-1)[1],'DELETE')
 })
 
-test('large ordered rule set composes within a generous regression budget',async()=>{
-  const sub=subscription(),source=Array.from({length:10000},(_,i)=>`DOMAIN,host-${i},DIRECT`)
-  sub.source.rules=source;sub.edits.rule_order=[...source].reverse()
-  const {descriptor}=parse(fs.readFileSync(path.join(root,'ConfigEditor.vue'),'utf8'))
-  const ast=ts.createSourceFile('Editor.ts',descriptor.scriptSetup.content,ts.ScriptTarget.Latest,true)
-  const declaration=ast.statements.find(n=>ts.isVariableStatement(n)&&n.declarationList.declarations.some(d=>d.name.getText(ast)==='rules')).getText(ast)
-  const context=vm.createContext({computed:Vue.computed,current:Vue.ref(sub),edits:Vue.ref(sub.edits),aiRules:Vue.ref([]),aiActive:Vue.ref(false),managed:()=>false,composeEditorRules})
-  vm.runInContext(ts.transpileModule(declaration+'\nglobalThis.result=rules;',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context)
-  const started=performance.now(),result=context.result.value,elapsed=performance.now()-started
-  assert.equal(result.length,10000);assert.equal(result[0],source.at(-1));assert.ok(elapsed<500,`10k rules took ${elapsed.toFixed(2)} ms`)
-  console.log(`10k ordered rules: ${elapsed.toFixed(2)} ms (actual reactive computed, no DOM)`)
+test('stale apply cannot unlock a later apply after stop',async()=>{
+  const {createActionRunner}=moduleUnderTest('actionRunner.ts')
+  const busy={value:''},errors=[]
+  let endFirst,endNext,epochs=0
+  const run=createActionRunner(busy,()=>epochs++,e=>errors.push(e))
+  const first=run('apply',()=>new Promise((resolve,reject)=>{endFirst=reject}))
+  await run('stop',async()=>{})
+  const next=run('apply',()=>new Promise(resolve=>{endNext=resolve}))
+  endFirst(new Error('obsolete'))
+  await first
+  assert.equal(busy.value,'apply')
+  assert.equal(epochs,4)
+  assert.deepEqual(errors,[])
+  endNext()
+  await next
+  assert.equal(busy.value,'')
+})
+test('bootstrap retries all context reads after platform failure',async()=>{
+  const calls=[]
+  const {readClientContext}=moduleUnderTest('clientBootstrap.ts',{'./api':{api:async url=>{
+    calls.push(url)
+    if(url.endsWith('/platform')&&calls.length===3)throw new Error('offline')
+    return {settings:{mixed_port:1234}}
+  }}})
+  await assert.rejects(readClientContext(),/offline/)
+  assert.equal((await readClientContext()).port,1234)
+  assert.deepEqual(calls.slice(0,3),calls.slice(3))
+})
+test('single group restores its filter and switches profile selection',async()=>{
+  const vue=require('vue'),store=new Map()
+  const {useProxyGroups}=moduleUnderTest('useProxyGroups.ts',{vue},{
+    localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},
+    document:{querySelector:()=>null}})
+  const profile=vue.ref('A'),query=vue.ref('hk')
+  const tabs=useProxyGroups(vue.ref([{name:'one'},{name:'two'}]),()=>profile.value,query,vue.ref(false),vue.ref('original'))
+  tabs.select('two')
+  assert.equal(query.value,'')
+  tabs.select('one')
+  assert.equal(query.value,'hk')
+  tabs.select('two')
+  profile.value='B'
+  await vue.nextTick()
+  assert.equal(tabs.active.value.name,'one')
+  profile.value='A'
+  await vue.nextTick()
+  assert.equal(tabs.active.value.name,'two')
 })

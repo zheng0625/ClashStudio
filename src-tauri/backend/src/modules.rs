@@ -109,6 +109,10 @@ impl Workspace {
 }
 
 pub fn compose(published: &str, profile_id: &str, workspace: &Workspace) -> Result<Value> {
+    compose_view(published, profile_id, workspace, true)
+}
+
+pub(crate) fn compose_view(published: &str, profile_id: &str, workspace: &Workspace, include_yaml: bool) -> Result<Value> {
     workspace.validate()?;
     let mut config = parse_config(published)?;
     let fallback = Plan::default();
@@ -176,9 +180,17 @@ pub fn compose(published: &str, profile_id: &str, workspace: &Workspace) -> Resu
                 .push(json!({"module": module.name, "rule": generated, "strict": module.strict}));
         }
     }
-    let mut upstream = array(&config["rules"]).to_vec();
+    let valid_default = valid.contains(plan.default_target.as_str());
+    // Move the original rules. Large subscriptions can contain tens of thousands.
+    drop(valid);
+    drop(groups);
+    drop(proxies);
+    let mut upstream = match config["rules"].take() {
+        Value::Array(items) => items,
+        _ => Vec::new(),
+    };
     if !plan.default_target.is_empty() {
-        if !valid.contains(plan.default_target.as_str()) {
+        if !valid_default {
             errors.push("默认出口不存在".into());
         }
         upstream.retain(|r| {
@@ -188,15 +200,16 @@ pub fn compose(published: &str, profile_id: &str, workspace: &Workspace) -> Resu
         });
         upstream.push(json!(format!("MATCH,{}", plan.default_target)));
     }
-    rules.extend(upstream);
-    // Release references before mutating the original config.
-    drop(valid);
-    drop(groups);
-    drop(proxies);
-    config["rules"] = json!(rules);
-    Ok(
-        json!({"config": config, "yaml": dump_config(&config)?, "errors": errors, "warnings": warnings, "module_rules": origins, "workspace_revision": workspace.revision}),
-    )
+    if rules.is_empty() {
+        rules = upstream;
+    } else {
+        rules.extend(upstream);
+    }
+    config["rules"] = Value::Array(rules);
+    let mut result = json!({"errors": errors, "warnings": warnings, "module_rules": origins, "workspace_revision": workspace.revision});
+    result["yaml"] = Value::String(if include_yaml { dump_config(&config)? } else { String::new() });
+    result["config"] = config;
+    Ok(result)
 }
 
 // Python's ip_network(strict=False) also accepts a host without a prefix,

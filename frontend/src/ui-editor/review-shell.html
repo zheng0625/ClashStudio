@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clash Studio · 桌面界面检查</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#dde4ee;color:#20304b;font:13px "Segoe UI","Microsoft YaHei UI",sans-serif}
+header{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;padding:6px;background:#142b47;color:white}
+b{color:#84eed6}label{display:flex;align-items:center;gap:7px}
+select,button{font:inherit;background:#233e5e;color:white;border:1px solid #456180;border-radius:7px;padding:4px 6px;cursor:pointer}
+main{display:grid;place-items:safe center;padding:8px;min-height:calc(100vh - 40px);overflow:auto}
+iframe{display:block;border:0;border-radius:12px;box-shadow:0 8px 32px #20304b26;background:#f2f4fa}
+small{font-size:12px;color:#c2d3ed}
+@media(prefers-color-scheme:dark){body{background:#0f1725}iframe{color-scheme:dark}}
+</style></head>
+<body><header><b>Clash Studio</b>
+<label>窗口<select id="size"><option value="840,680">840 × 680</option><option value="720,520">720 × 520</option><option value="1120,760">1120 × 760</option><option value="0,0">自适应</option></select></label>
+<label>数据<select id="scene"><option value="normal">多订阅</option><option value="long">长名称</option><option value="empty">未导入</option></select></label>
+<button id="reset">重置</button><small>离线预览 · 模拟数据 · 不连接内核</small></header>
+<main><iframe title="Windows 客户端预览"></iframe></main>
+<script>
+const html=/*APP*/,frame=document.querySelector('iframe'),size=document.querySelector('#size'),scene=document.querySelector('#scene')
+function resize(){const [w,h]=size.value.split(',').map(Number);frame.width=w||Math.max(720,innerWidth-26);frame.height=h||Math.max(520,innerHeight-document.querySelector('header').offsetHeight-18)}
+function render(){frame.srcdoc=html.replace('data-review>', 'data-review="'+scene.value+'">')}
+size.onchange=resize;window.onresize=resize;scene.onchange=render;document.querySelector('#reset').onclick=render
+resize();render()
+</script></body></html>

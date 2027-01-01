@@ -469,7 +469,9 @@ impl Probe {
                             }
                         }
                     }
-                    return json!({"proxies":live["proxies"],"has_providers":published["has_providers"]});
+                    let mut result = json!({"has_providers":published["has_providers"]});
+                    result["proxies"] = live.get_mut("proxies").map(Value::take).unwrap_or(Value::Null);
+                    return result;
                 }
             }
         }

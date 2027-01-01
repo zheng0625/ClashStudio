@@ -77,7 +77,14 @@ export function setThemeMode(mode:Exclude<ThemeMode,'custom'>){
 }
 export function setBackgroundPalette(dark:boolean|null){automatic=dark;refreshTheme()}
 export function resetTheme(){try{localStorage.removeItem(storageKey)}catch{};currentTheme.value={...defaultTheme};setThemeMode('system')}
-export function initializeTheme(){
+export function initializeTheme(customize:boolean){
+  if(!customize){
+    const system=window.matchMedia('(prefers-color-scheme: dark)')
+    const sync=()=>{systemDark.value=system.matches;themeMode.value='system';refreshTheme()}
+    sync()
+    system.addEventListener('change',sync)
+    return
+  }
   try{softBackground.value=localStorage.getItem('clash-studio-soft-background-v1')!=='false'}catch{softBackground.value=true}
   document.documentElement.dataset.softBackground=softBackground.value?'on':'off'
   themeMode.value=restoreMode()

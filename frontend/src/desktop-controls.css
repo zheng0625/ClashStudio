@@ -1,0 +1,95 @@
+/* Native select text must fit inside the content box, independent of the legacy field padding. */
+:root .desk.studio44 .desk-main .page-stage select,
+:root .desk.studio44 dialog[open] select,
+:root .desk.studio44 .glass-select-trigger {
+  box-sizing:border-box!important;
+  min-width:0!important;max-width:100%;height:32px!important;min-height:32px!important;
+  padding:0 29px 0 10px!important;font-size:13px!important;line-height:normal!important;
+  white-space:nowrap;text-overflow:ellipsis;
+  background-color:var(--paper)!important;background-position:right 9px center!important;
+  color:var(--fg)!important;border:1px solid var(--stroke)!important;border-radius:8px!important;
+}
+:root .desk.studio44 select option{background:var(--paper);color:var(--fg)}
+:root .desk.studio44 .desk-main .page-stage select:focus-visible,
+:root .desk.studio44 dialog[open] :is(select,input,textarea):focus-visible{
+  outline:2px solid var(--blue)!important;outline-offset:1px;box-shadow:none!important;
+}
+:root .desk.studio44 .desk-main .page-stage .connection-controls{
+  display:grid!important;grid-template-columns:minmax(105px,1.6fr) minmax(94px,1fr) minmax(136px,1fr) minmax(118px,1fr) auto!important;
+  gap:6px!important;align-items:center;
+}
+:root .desk.studio44 .desk-main .page-stage .connection-controls>:is(.desk-search,select){
+  width:100%!important;min-width:0!important;height:32px!important;
+}
+.studio44 .inline-select{min-width:0}
+.studio44 .section-toolbar .inline-select select{width:clamp(180px,31vw,360px)!important}
+.studio44 .section-toolbar .current-source{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.studio44 .settings-finder nav{min-width:0;flex:0 1 auto}
+.studio44 .settings-layout-grid .desktop-proxy-fields{min-width:0}
+.studio44 .settings-layout-grid .desktop-proxy-fields .desk-field{min-width:0}
+.studio44 .settings-layout-grid .desktop-proxy-fields select{width:100%}
+.studio44 .settings-layout-grid .desktop-proxy-actions{flex-wrap:wrap}
+.studio44 .settings-layout-grid .core-settings-card>.desk-btn{margin:6px 6px 0 0!important}
+.studio44 .settings-layout-grid .language-settings .desk-field{margin:0!important;min-height:0!important}
+.studio44 .settings-layout-grid .language-settings{min-height:0!important}
+.studio44 .modules-layout .module-card{
+  display:grid!important;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(140px,.9fr);
+  align-items:center;gap:12px;padding:9px 11px!important;
+}
+.studio44 .modules-layout .module-card .module-bottom{
+  display:flex;align-items:center;gap:6px;margin:0!important;padding:0 0 0 12px!important;
+  border:0!important;border-left:1px solid var(--stroke)!important;min-width:0
+}
+.studio44 .modules-layout .module-card .module-bottom>span{display:grid;gap:3px;min-width:0}
+.studio44 .modules-layout .module-card .module-bottom>div{flex:none}
+.studio44 .module-bottom b,.studio44 .module-top h3,.studio44 .module-top small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.studio44 .module-bottom b{margin:0!important;font-size:12px}
+.studio44 .module-card .module-top,.studio44 .module-card .match-tags{min-width:0}
+.studio44 .module-card .match-tags code{white-space:normal;overflow-wrap:anywhere;line-height:16px}
+.studio44 .module-top .desk-switch{flex:none}
+.studio44 .settings-stack .settings-finder{display:grid!important;grid-template-columns:minmax(150px,1fr) auto}
+.studio44 .settings-stack .settings-finder .desk-search{max-width:none!important;min-width:0!important}
+.studio44 .settings-finder .desk-btn{padding-inline:7px!important}
+:root .desk.studio44 dialog.app-dialog[open]{
+  height:fit-content!important;max-height:calc(100dvh - 32px)!important;min-height:0!important;
+  max-width:calc(100vw - 36px)!important;border:1px solid var(--stroke)!important;border-radius:15px!important;
+  background:var(--paper)!important;color:var(--fg)!important;
+}
+:root .desk.studio44 dialog.app-dialog .settings-dialog-heading{
+  padding:10px 14px!important;min-height:0!important;background:var(--soft)!important;
+  align-items:center;border-color:var(--stroke)!important;
+}
+.studio44 dialog.app-dialog .settings-dialog-heading h2{margin:0!important;font-size:16px!important;font-weight:650}
+.studio44 dialog.app-dialog .settings-dialog-heading p{margin:3px 0 0!important;font-size:12px!important}
+:root .desk.studio44 dialog.app-dialog .app-dialog-body{padding:13px!important;flex:0 1 auto!important;min-height:0!important;overflow:auto}
+:root .desk.studio44 dialog.app-dialog .app-dialog-footer{padding:10px 14px!important;border-color:var(--stroke)!important}
+:root .desk.studio44 dialog.app-dialog .app-dialog-footer .modal-actions{border:0!important;padding:0!important;margin:0!important}
+.studio44 dialog.app-dialog .desk-icon-btn{height:32px!important;min-height:32px!important;width:32px!important;min-width:32px!important}
+.studio44 dialog.app-dialog input:not([type=checkbox],[type=radio],[type=file],[type=range]){
+  height:32px!important;min-height:0!important;padding:0 10px!important;font-size:13px!important;
+  border-radius:8px!important;border:1px solid var(--stroke)!important;background:var(--paper)!important;color:var(--fg)!important;min-width:0!important;
+}
+.studio44 dialog.app-dialog .form-columns{gap:12px!important;margin-bottom:10px!important}
+.studio44 dialog.app-dialog .desk-field{min-width:0!important;margin-bottom:10px!important}
+.studio44 dialog.app-dialog .match-heading{margin:12px 0 8px!important}
+:root .desk.studio44 dialog.app-dialog .match-row{
+  display:grid!important;grid-template-columns:164px minmax(0,1fr) 32px;gap:8px;align-items:center;
+}
+:root .desk.studio44 dialog.app-dialog .match-row :is(input,select){width:100%!important;max-width:100%!important}
+@media(min-width:701px){
+ :root .desk.studio44 .desk-main .page-stage .connection-controls>*{grid-column:auto!important;grid-row:auto!important;min-width:0!important}
+}
+@media(max-width:700px){
+ :root .desk.studio44 .desk-main .page-stage .connection-controls{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+ .studio44 .connection-controls .desk-search{grid-column:span 2}
+ .studio44 .connection-controls .desk-btn{grid-column:3;grid-row:1}
+ .studio44 .module-card .module-symbol{display:none}
+ .studio44 .settings-stack .settings-finder{grid-template-columns:minmax(0,1fr)}
+}
+
+.studio44 .subscription-import-dialog .import-method-tabs{display:flex;gap:4px;padding:3px;background:var(--soft);border-radius:10px;margin-bottom:14px}
+:root .desk.studio44 .subscription-import-dialog .import-method-tabs button{
+ flex:1;min-height:0!important;height:32px!important;padding:0 10px!important;
+ background:none!important;border:0!important;color:var(--sub)!important;font-size:13px;border-radius:8px
+}
+:root .desk.studio44 .subscription-import-dialog .import-method-tabs button.active{background:var(--paper)!important;color:var(--blue)!important;box-shadow:0 1px 3px #12223e14}

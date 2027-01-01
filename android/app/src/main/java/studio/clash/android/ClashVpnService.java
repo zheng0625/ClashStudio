@@ -10,6 +10,14 @@ import java.util.Locale;
 
 /** Foreground VPN owner; mihomo takes and closes the detached TUN fd exactly once. */
 public class ClashVpnService extends VpnService {
+    public interface Extension {
+        void filterApplications(VpnService.Builder builder) throws Exception;
+        void customize(Notification.Builder notification);
+        int notificationInterval();
+    }
+    private Extension extension() {
+        return getApplication() instanceof Extension ? (Extension)getApplication() : null;
+    }
     private static final String CHANNEL = "clash_vpn";
     private static final int NOTIFICATION = 27;
     private android.graphics.Bitmap notificationIcon;
@@ -67,7 +75,7 @@ public class ClashVpnService extends VpnService {
             : "VPN 已连接 · 正在统计流量";
         tickUp = totals[0]; tickDown = totals[1]; tickAt = now;
         getSystemService(NotificationManager.class).notify(NOTIFICATION, notification(text));
-        handler.postDelayed(this, 1000);
+        handler.postDelayed(this, extension() == null ? 1000 : extension().notificationInterval());
     }};
     private static String rate(long bytes, long millis) { return size(Math.max(0, bytes * 1000 / Math.max(1, millis))) + "/s"; }
     private static String size(long bytes) {
@@ -91,25 +99,29 @@ public class ClashVpnService extends VpnService {
     private Notification notification(String text) {
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, ClashVpnService.class).setAction("stop"), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_launcher_foreground).setLargeIcon(notificationIcon).setContentTitle("Clash Studio VPN").setContentText(text)
+        Notification.Builder notification = new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_launcher_foreground).setLargeIcon(notificationIcon).setContentTitle("Clash Studio VPN").setContentText(text)
             .setStyle(new Notification.BigTextStyle().bigText(text))
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_SERVICE)
-            .addAction(new Notification.Action.Builder(null, "停止", stop).build()).build();
+            .addAction(new Notification.Action.Builder(null, "停止", stop).build());
+        if (extension() != null) extension().customize(notification);
+        return notification.build();
     }
     void showRunning() { tickUp = 0; tickDown = 0; tickAt = 0; handler.removeCallbacks(ticker); handler.post(ticker); }
     interface CancellationCheck { void check() throws Exception; }
-    void establishTunnel(Clash core, boolean ipv6, CancellationCheck cancellation) throws Exception {
+    void establishTunnel(Clash core, boolean ipv6, boolean strict, CancellationCheck cancellation) throws Exception {
         cancellation.check();
         Builder builder = new Builder().setSession("Clash Studio").setMtu(1500).setBlocking(false)
             .addAddress(TunnelPlan.V4, 30).addRoute("0.0.0.0", 0).addDnsServer(TunnelPlan.DNS4);
         if (Build.VERSION.SDK_INT >= 29) builder.setMetered(false);
         if (ipv6) builder.addAddress(TunnelPlan.V6, 126).addRoute("::", 0).addDnsServer(TunnelPlan.DNS6);
         // Keep local network devices and wireless debugging reachable on Android 13+.
-        if (Build.VERSION.SDK_INT >= 33) for (String route : new String[]{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fe80::/10"}) {
+        if (!strict && Build.VERSION.SDK_INT >= 33) for (String route : new String[]{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fe80::/10"}) {
             if (!ipv6 && route.contains(":")) continue; // Adding an IPv6 exclusion would enable IPv6 bypass.
             String[] parts = route.split("/");
             builder.excludeRoute(new IpPrefix(java.net.InetAddress.getByName(parts[0]), Integer.parseInt(parts[1])));
         }
+        cancellation.check();
+        if (extension() != null) extension().filterApplications(builder);
         cancellation.check();
         ParcelFileDescriptor descriptor = builder.establish();
         if (descriptor == null) throw new IOException("VPN permission revoked");

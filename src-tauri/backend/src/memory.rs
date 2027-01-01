@@ -11,15 +11,13 @@ struct Group {
     private_missing: u64,
     working_missing: u64,
 }
-fn sample(pid: u32, fallback: u64) -> Option<(u64, Option<u64>, Option<u64>)> {
+fn sample(pid: u32) -> Option<(u64, Option<u64>, Option<u64>)> {
     #[cfg(windows)]
     {
-        let _ = fallback;
         windows_sample(pid)
     }
     #[cfg(target_os = "linux")]
     {
-        let _ = fallback;
         linux_pss(&std::path::PathBuf::from(format!("/proc/{pid}")))
             .map(|bytes| (bytes, None, None))
     }
@@ -206,7 +204,7 @@ pub fn memory(runtime: &Runtime, parent: u32) -> Value {
             };
             let group = groups.get_mut(kind).unwrap();
             group.count += 1;
-            if let Some((bytes, private, working)) = sample(pid, process.memory()) {
+            if let Some((bytes, private, working)) = sample(pid) {
                 group.bytes += bytes;
                 if let Some(private) = private {
                     group.private += private;
@@ -268,7 +266,7 @@ fn process_inventory() -> sysinfo::System {
     // Linux tasks share their process address space. Including them in the
     // process tree counts that address space once per thread.
     sysinfo::System::new_with_specifics(sysinfo::RefreshKind::nothing().with_processes(
-        sysinfo::ProcessRefreshKind::nothing().with_memory().without_tasks(),
+        sysinfo::ProcessRefreshKind::nothing().without_tasks(),
     ))
 }
 

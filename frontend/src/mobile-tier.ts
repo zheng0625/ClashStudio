@@ -28,9 +28,9 @@ function computeTier(): 'compact' | 'tablet' | null {
     if (Math.min(width, height) >= 600) return 'tablet'
     return 'compact'
   }
-  // A small native desktop window still needs all seven Dock pages and
+  // A small native desktop window still needs all desktop pages and
   // window controls. Android identity above takes precedence on mobile hosts.
-  if ('__TAURI_INTERNALS__' in window) return null
+  if ('__TAURI_INTERNALS__' in window || width>=576) return null
   return legacy.matches ? 'compact' : null
 }
 function applyTier() {

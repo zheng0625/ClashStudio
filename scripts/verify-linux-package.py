@@ -17,6 +17,7 @@ parser.add_argument('package',type=Path)
 parser.add_argument('--isolated-gnome',action='store_true',help='Test system proxy only inside a disposable D-Bus/XDG configuration')
 args=parser.parse_args()
 package=args.package.resolve()
+version=json.loads((package/'portable.json').read_text(encoding='utf-8'))['version']
 if args.isolated_gnome:
     assert os.environ.get('CLASH_STUDIO_ISOLATED_GNOME')=='1', 'Explicit isolated session required'
     assert os.environ.get('XDG_CONFIG_HOME','').startswith('/tmp/'), 'Use a temporary dconf profile'
@@ -45,7 +46,7 @@ with tempfile.TemporaryDirectory(prefix='clash-linux-verify-') as temporary:
             try:info=call('/api/client/info');break
             except httpx.HTTPError:time.sleep(.1)
         else:raise RuntimeError('Packaged backend failed to start')
-        assert info['version']=='1.6.1' and info['platform']=='linux-x64' and info['paths']['data']==str(data)
+        assert info['version']==version and info['platform']=='linux-x64' and info['paths']['data']==str(data)
         profile=call('/api/subscriptions','POST',{'source_type':'file','title':'Linux package local test','yaml':'proxies: []\nproxy-groups: []\nrules: ["MATCH,DIRECT"]\n'})
         workspace=call('/api/client/workspace')
         call('/api/client/settings','PUT',{'mixed_port': mixed})

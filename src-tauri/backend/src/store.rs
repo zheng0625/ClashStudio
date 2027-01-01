@@ -24,7 +24,7 @@ fn row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
                 SqlValue::Null => Value::Null,
                 SqlValue::Integer(n) => json!(n),
                 SqlValue::Real(n) => json!(n),
-                SqlValue::Text(s) => json!(s),
+                SqlValue::Text(s) => Value::String(s),
                 SqlValue::Blob(_) => Value::Null,
             },
         );
@@ -68,6 +68,13 @@ impl Store {
             .join("subscriptions")
             .join(format!("{id}.yaml")))
     }
+    pub(crate) fn revision(&self, id: &str) -> Result<i64> {
+        self.connect()?.query_row("SELECT revision FROM subscriptions WHERE id=?", [id], |row| row.get(0))
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => Error::new(404, "订阅不存在"),
+                other => other.into(),
+            })
+    }
     pub fn get(&self, id: &str) -> Result<Value> {
         let db = self.connect()?;
         let mut q = db.prepare("SELECT * FROM subscriptions WHERE id=?")?;
@@ -79,6 +86,28 @@ impl Store {
             }
         })
     }
+    // Refresh scheduling only needs timestamps and revision guards, never YAML.
+    pub(crate) fn refresh_candidates(&self) -> Result<Vec<Value>> {
+        let db = self.connect()?;
+        let mut q = db.prepare("SELECT id,revision,interval_minutes,refreshed_at FROM subscriptions
+            WHERE enabled=1 AND source_type='url' AND interval_minutes>0 ORDER BY created_at,id")?;
+        let rows = q.query_map([], row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    // Finish one summary before decoding the next source. No published YAML or edit history.
+    pub(crate) fn summaries(&self, summarize: impl Fn(&Value) -> Result<Value>) -> Result<Vec<Value>> {
+        let db = self.connect()?;
+        let mut q = db.prepare("SELECT id,title,source_type,source_url,source,revision,enabled,interval_minutes,
+            created_at,updated_at,refreshed_at,last_error,source_headers FROM subscriptions ORDER BY created_at,id")?;
+        let mut rows = q.query([])?;
+        let mut output = Vec::new();
+        while let Some(record) = rows.next()? {
+            output.push(summarize(&row(record)?)?);
+        }
+        Ok(output)
+    }
+
     pub fn list(&self) -> Result<Vec<Value>> {
         let db = self.connect()?;
         let mut q = db.prepare("SELECT * FROM subscriptions ORDER BY created_at,id")?;

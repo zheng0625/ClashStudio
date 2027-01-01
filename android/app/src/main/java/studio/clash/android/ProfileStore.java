@@ -232,6 +232,7 @@ final class ProfileStore {
     synchronized void saveSettings(JSONObject body) throws Exception {
         int port = body.getInt("mixed_port"); if (port < 1024 || port > 65535) throw new Failure(422, "端口必须为 1024–65535 之间的整数");
         JSONObject nextSettings = defaults();
+        if (body.has("tun_strict_route")) nextSettings.put("tun_strict_route", body.getBoolean("tun_strict_route"));
         if(!body.has("ipv6_auto") && body.has("ipv6")) nextSettings.put("ipv6_auto",false);
         for (String key : ConfigEngine.keys(nextSettings)) if (body.has(key)) nextSettings.put(key, body.get(key));
         JSONObject dns = nextSettings.getJSONObject("dns_override");

@@ -113,6 +113,12 @@ impl<'a> Body<'a> {
     }
 }
 
+fn retain_fields(value: &mut Value, fields: &[&str]) {
+    if let Some(map) = value.as_object_mut() {
+        map.retain(|name, _| fields.contains(&name.as_str()));
+    }
+}
+
 impl Service {
     pub fn new(root: &Path, data: &Path, parent: u32, port: u16) -> Result<Arc<Self>> {
         fs::create_dir_all(data)?;
@@ -241,13 +247,10 @@ impl Service {
                     continue;
                 }
                 last = Instant::now();
-                if let Ok(rows) = service.store.list() {
+                if let Ok(rows) = service.store.refresh_candidates() {
                     for row in rows {
                         if service.closing.load(Ordering::SeqCst) {
                             break;
-                        }
-                        if row["enabled"] != 1 || row["source_type"] != "url" {
-                            continue;
                         }
                         let minutes = row["interval_minutes"].as_i64().unwrap_or(0);
                         let old = row["refreshed_at"]
@@ -307,14 +310,18 @@ impl Service {
         Ok(serde_json::to_value(state)?)
     }
     fn profile(&self, id: &str) -> Result<(Value, Value)> {
+        self.profile_view(id, true)
+    }
+    fn profile_view(&self, id: &str, include_yaml: bool) -> Result<(Value, Value)> {
         let row = self.store.get(id)?;
         let workspace = self.workspace()?;
-        let composed = modules::compose(
+        let composed = modules::compose_view(
             row["published"]
                 .as_str()
                 .ok_or_else(|| Error::invalid("已发布配置无效"))?,
             id,
             &workspace,
+            include_yaml,
         )?;
         Ok((row, composed))
     }
@@ -608,7 +615,7 @@ impl Service {
         }
         if row["last_error"].as_str().is_some_and(|s| !s.is_empty()) {
             return Err(Error::invalid(
-                "订阅存在未处理的更新冲突，请在配置编辑器中处理后再应用",
+                "订阅更新失败，请前往订阅页重试或恢复上次可用配置",
             ));
         }
         self.runtime
@@ -802,12 +809,7 @@ impl Service {
                 json!({"status":"stopping"})
             }
             ("GET", ["api", "presets", "ai"]) => config::catalogue(),
-            ("GET", ["api", "subscriptions"]) => json!(self
-                .store
-                .list()?
-                .iter()
-                .map(|r| self.summary(r))
-                .collect::<Result<Vec<_>>>()?),
+            ("GET", ["api", "subscriptions"]) => Value::Array(self.store.summaries(|row| self.summary(row))?),
             ("POST", ["api", "subscriptions"]) => {
                 b.strict(&["title", "source_type", "source_url", "yaml"])?;
                 let title = b.string("title", 1, 100)?.trim();
@@ -951,10 +953,22 @@ impl Service {
             ("GET", ["api", "client", "workspace"]) => serde_json::to_value(self.workspace()?)?,
             ("PUT", ["api", "client", "workspace"]) => self.save_workspace(body.clone())?,
             ("GET", ["api", "client", "preview", key]) => {
-                let (row, mut composed) = self.profile(key)?;
-                let mut selected = composed["config"].clone();
+                let view = query.get("view").map(String::as_str);
+                let (row, mut composed) = self.profile_view(key, view != Some("checks"))?;
+                // Desktop needs target names, not the full nodes, credentials and rule tree.
+                let compact = matches!(view, Some("desktop" | "checks"));
+                let mut config = if compact { composed["config"].take() } else { Value::Null };
+                if compact {
+                    let names = |key: &str| config::array(&config[key]).iter()
+                        .filter_map(|item| item["name"].as_str()).map(|name| json!({"name":name})).collect::<Vec<_>>();
+                    composed["config"] = json!({
+                        "proxy-groups": names("proxy-groups"), "proxies": names("proxies"),
+                        "rule_count": config::array(&config["rules"]).len()
+                    });
+                }
                 composed["runtime_rules"] = if self.runtime.settings().cn_direct_enhanced {
-                    crate::cn_direct::apply(&mut selected)?
+                    if !compact { config = composed["config"].clone(); }
+                    crate::cn_direct::apply(&mut config)?
                 } else { json!({"added_rules": [], "insertion_index": 0}) };
                 composed["profile_revision"] = row["revision"].clone();
                 composed["published_conflict"] =
@@ -1033,7 +1047,15 @@ impl Service {
                 let key = query
                     .get("profile_id")
                     .ok_or_else(|| Error::invalid("缺少订阅 ID"))?;
-                self.proxy_catalog(key)?
+                let mut catalog = self.proxy_catalog(key)?;
+                if query.get("view").map(String::as_str) == Some("desktop") {
+                    if let Some(entries) = catalog["proxies"].as_object_mut() {
+                        for proxy in entries.values_mut() {
+                            retain_fields(proxy, &["name", "type", "now", "all"]);
+                        }
+                    }
+                }
+                catalog
             }
             ("PUT", ["api", "client", "proxy-selection"]) => {
                 b.strict(&[
@@ -1065,7 +1087,20 @@ impl Service {
                     b.string("name", 1, 200)?,
                 )?
             }
-            ("GET", ["api", "client", "runtime", "connections"]) => self.runtime.connections()?,
+            ("GET", ["api", "client", "runtime", "connections"]) => {
+                let mut data = self.runtime.connections()?;
+                if query.get("view").map(String::as_str) == Some("desktop") {
+                    if let Some(rows) = data["connections"].as_array_mut() {
+                        for row in rows {
+                            retain_fields(row, &["id","metadata","rule","rulePayload","chains","upload","download"]);
+                            if let Some(meta) = row.get_mut("metadata") {
+                                retain_fields(meta, &["host","destinationIP","destinationPort","process","processPath","network"]);
+                            }
+                        }
+                    }
+                }
+                data
+            }
             ("DELETE", ["api", "client", "runtime", "connections", key]) => {
                 self.runtime.request(
                     "DELETE",
@@ -1293,14 +1328,24 @@ impl Service {
             .ok_or_else(|| Error::new(404, "操作记录不存在或已过期"))
     }
     fn proxy_catalog(&self, key: &str) -> Result<Value> {
-        let (row, composed) = self.profile(key)?;
+        // The running core already has the complete catalog. Check revisions without
+        // materializing the source and published YAML on every catalog refresh.
         let active = self.runtime.active();
+        let mut revision = self.store.revision(key)?;
+        let workspace = self.workspace()?;
         let live = active["profile_id"] == key
-            && active["revision"] == row["revision"]
-            && active["workspace_revision"] == composed["workspace_revision"];
+            && active["revision"] == revision
+            && active["workspace_revision"] == workspace.revision;
         let mut value = if live {
-            json!({"proxies":self.runtime.request("GET","/proxies",None,Duration::from_secs(8))?["proxies"],"has_providers":false})
+            let mut reply = self.runtime.request("GET", "/proxies", None, Duration::from_secs(8))?;
+            let mut result = json!({"has_providers":false});
+            result["proxies"] = reply.get_mut("proxies").map(Value::take).unwrap_or(Value::Null);
+            result
         } else {
+            let row = self.store.get(key)?;
+            revision = row["revision"].as_i64().ok_or_else(|| Error::invalid("订阅版本无效"))?;
+            let published = row["published"].as_str().ok_or_else(|| Error::invalid("已发布配置无效"))?;
+            let composed = modules::compose_view(published, key, &workspace, false)?;
             self.probe.read_catalog(&composed["config"])
         };
         if !live {
@@ -1315,12 +1360,12 @@ impl Service {
             }
         }
         value["live"] = json!(live);
-        value["profile_revision"] = row["revision"].clone();
-        value["workspace_revision"] = composed["workspace_revision"].clone();
+        value["profile_revision"] = json!(revision);
+        value["workspace_revision"] = json!(workspace.revision);
         value["key"] = json!(format!(
             "{key}:{}:{}:{}:{live}",
-            row["revision"],
-            composed["workspace_revision"],
+            revision,
+            workspace.revision,
             self.runtime.settings().ipv6
         ));
         Ok(value)

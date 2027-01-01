@@ -13,8 +13,8 @@ type Dock = { height:number; radius:number; pad:number; gap:number; slideMs:numb
 type Shape = { cardRadius:number; cardPadding:number; h1Size:number; labelSize:number }
 type Tokens = { version:3; theme:ClientTheme; glass:Glass; dock:Dock; shape:Shape; sim:{safeBottom:number}; elements:ElementRule[] }
 const storageKey = 'clash-studio-android-ui-v3'
-const pageIds = ['home','subscriptions','modules','proxies','connections','studio','settings'] as const
-const pageNames = ['概览','订阅','模块分流','代理','连接','配置工作台','设置与日志'] as const
+const pageIds = ['home','subscriptions','modules','proxies','connections','settings'] as const
+const pageNames = ['概览','订阅','模块分流','代理','连接','设置与日志'] as const
 const defaults = (): Tokens => ({ version: 3, theme: { ...lightTheme }, glass: { dockBlur: 18, dockTint: 35, panelOpacity: 85, wallpaperShade: 45, wallpaperImage: '' },
   dock: { height: 68, radius: 26, pad: 5, gap: 3, slideMs: 420, press: .94, pop: 1.08 }, shape: { cardRadius: 20, cardPadding: 20, h1Size: 28, labelSize: 11 }, sim: { safeBottom: 0 }, elements: [] })
 const numberIn = (value:unknown, min:number, max:number) => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max

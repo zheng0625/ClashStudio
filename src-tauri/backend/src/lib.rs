@@ -9,6 +9,7 @@ pub mod modules;
 pub mod monitor;
 pub mod platform;
 pub mod runtime;
+mod traffic;
 pub mod service;
 pub mod settings;
 pub mod store;

@@ -1,4 +1,34 @@
-# Clash Studio Android · 1.4
+# Clash Studio Android
+
+## Android 原生正式版 1.7
+
+在 android 目录运行以下命令。构建进程从环境变量 `CLASHSTUDIO_KEYSTORE` 和 `CLASHSTUDIO_STORE_PASSWORD` 读取发行密钥库路径及密码，使用 `clashstudio` 别名。不要将密钥或密码放入仓库。需要 Android SDK 37，首次构建由主工程准备 Mihomo AAR。离线数据库使用仓库根目录的 `bin/geodata` 文件和校验清单。
+
+```powershell
+.\gradlew.bat -PnativePreview=true -PnativeProduction=true -PpreviewStartupTest=true :native-preview:assembleRelease :native-preview:testDebugUnitTest :native-preview:lintRelease
+```
+
+正式 APK 位于 `native-preview/build/production/outputs/apk/release/native-preview-release.apk`。模块名沿用原生预览工程名。发行版使用 `studio.clash.android.validation`，版本代码 17，启用 R8 和资源压缩。请保留同一构建的 `outputs/mapping/release/mapping.txt` 供本地分析。生产配置下的测试应用 ID 另加 `.development`，测试不安装到设备。
+
+首次升级后请重新导入订阅。正式原生版在应用私有目录 `native-v1` 内独立保存数据，不迁移或清除旧版文件。卸载应用会删除该应用的本地数据。使用仓库根目录的 `python scripts/package-release-source.py --android-native` 生成对应源码包。
+
+## Android 原生预览
+
+在本目录使用与主工程相同的 JDK 和 Android SDK。预览模块按需启用，复用主工程的内核下载任务，无需构建 Web 前端。
+
+```powershell
+.\gradlew.bat -PnativePreview=true :native-preview:assembleRelease :native-preview:testDebugUnitTest :native-preview:lintRelease
+```
+
+性能预览包位于 `native-preview/build/outputs/apk/release/native-preview-release.apk`，支持 Android 8.0 及以上 ARM64 设备。预览渠道的 release 构建暂时关闭 R8，关闭调试并沿用本地调试签名以覆盖旧预览版，仅供本地试用。应用 ID 为 `studio.clash.android.nativepreview`，可与正式版并存，不读取正式版订阅。系统 VPN 授权会影响正在使用的 VPN。
+
+在 android 目录运行 `./gradlew -PnativePreview=true -PpreviewStartupTest=true :native-preview:testDebugUnitTest` 可额外执行 Robolectric 启动测试。它不安装 APK，无法验证真机系统和驱动行为。
+
+单元测试在 debug 变体运行，交付包和 Lint 使用 release 变体。可在「设置 → 帧耗时检测」开始采样，15 秒内连续切换页面、滚动代理列表，结束后回到该页查看结果。在「外观与交互 → 动态效果」切换 Dock 实时模糊，重复相同操作可比较开销。帧耗时统计仅覆盖主窗口实际渲染的帧，不能代替屏幕呈现帧率。
+
+首次体验可在「订阅」中添加离线示例。真机验收时请另行导入可用订阅，检查 VPN 授权、连接与断开、代理切换、分流规则生效、设置中的活跃连接及重启后配置恢复。Android 13 及以上可使用 TUN 严格路由。局域网共享需设置认证。
+
+## 现有 Android 工程
 
 本轮桌面 UI 改动的复用范围、Android 待适配样式及验收清单见 [Android UI 移植交接](../docs/Android-UI移植交接-2026-11-04.md)。该交接包含桌面参考效果，不表示 Android 已完成对应视觉移植。
 

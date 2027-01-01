@@ -310,7 +310,7 @@ def build_app(home: Path, data_dir: Path | None = None):
     @app.get("/api/client/info")
     def info():
         identity = str(home.resolve()) if paths.data == home.resolve() / 'data' else str(home.resolve()) + '|' + str(paths.data)
-        return {"app": "clash-studio", "version": "1.6.1", "platform": runtime.platform.info['id'], "desktop": bool(desktop_token),
+        return {"app": "clash-studio", "version": "1.7.0", "platform": runtime.platform.info['id'], "desktop": bool(desktop_token),
                 "platform_info": runtime.platform.info, "paths": paths.describe(),
                 "instance": hashlib.sha256((identity.casefold() if os.name == 'nt' else identity).encode()).hexdigest()[:16]}
 
@@ -389,7 +389,7 @@ def build_app(home: Path, data_dir: Path | None = None):
         if profile["revision"] != body.profile_revision or state.revision != body.workspace_revision:
             raise HTTPException(409, "预览后配置发生变化，请重新预览后再应用")
         if profile["last_error"]:
-            raise HTTPException(422, "订阅存在未处理的更新冲突，请在配置编辑器中处理后再应用")
+            raise HTTPException(422, "订阅更新失败，请前往订阅页重试或恢复上次可用配置")
         tun = body.proxy_mode == "tun" if body.proxy_mode is not None else body.tun
         def revalidate():
             if geodata.busy():

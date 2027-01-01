@@ -18,6 +18,7 @@ final class NativeApi {
     }
     final ProfileStore store;
     final AndroidRouting routing;
+    private static final boolean DEMO_ENABLED = BuildConfig.ALLOW_DEMO || BuildConfig.DEBUG;
     static final String DEMO = "proxies:\n  - name: 示例节点 · 不提供代理\n    type: socks5\n    server: example.invalid\n    port: 9\nproxy-groups:\n  - name: 节点选择\n    type: select\n    proxies: [示例节点 · 不提供代理, DIRECT]\nrules:\n  - MATCH,节点选择\n";
     static class Response {
         final int status; final Object data;
@@ -79,8 +80,9 @@ final class NativeApi {
             if (method.equals("GET")) return store.list();
             if (method.equals("POST")) {
                 String type = body.getString("source_type"), url = body.optString("source_url", "");
-                Download download = type.equals("url") ? fetch(url) : new Download(type.equals("demo") ? DEMO : body.getString("yaml"), null);
-                return store.create(body.optString("title", type.equals("demo") ? "示例订阅 · 不提供实际代理" : ""), type, url, download.yaml, download.usage);
+                if (!DEMO_ENABLED && type.equals("demo")) throw new ProfileStore.Failure(422, "不支持的订阅类型");
+                Download download = type.equals("url") ? fetch(url) : new Download(DEMO_ENABLED && type.equals("demo") ? DEMO : body.getString("yaml"), null);
+                return store.create(body.optString("title", DEMO_ENABLED && type.equals("demo") ? "示例订阅 · 不提供实际代理" : ""), type, url, download.yaml, download.usage);
             }
         }
         if (route.equals("/api/android/routing")) {
@@ -104,7 +106,7 @@ final class NativeApi {
                 if (action.equals("edits") && method.equals("PUT")) return store.saveEdits(id, body.getInt("revision"), body.getJSONObject("edits"));
                 if (action.equals("refresh") && method.equals("POST")) {
                     JSONObject old = store.get(id);
-                    Download download = old.getString("source_type").equals("url") ? fetch(old.getString("source_url")) : new Download(old.getString("source_type").equals("demo") ? DEMO : body.getString("yaml"), null);
+                    Download download = old.getString("source_type").equals("url") ? fetch(old.getString("source_url")) : new Download(DEMO_ENABLED && old.getString("source_type").equals("demo") ? DEMO : body.getString("yaml"), null);
                     return store.refresh(id, body.getInt("revision"), download.yaml, download.usage);
                 }
                 if (action.equals("history") && method.equals("GET")) return store.histories(id);
@@ -233,7 +235,7 @@ final class NativeApi {
         }
         throw new ProfileStore.Failure(502, "订阅重定向次数过多");
     }
-    private static Object usage(String header) throws Exception {
+    static Object usage(String header) throws Exception {
         if (header == null) return null;
         Map<String,Long> values = new HashMap<>();
         for (String part : header.split(";")) {
@@ -244,6 +246,11 @@ final class NativeApi {
         try { used = Math.addExact(Math.max(0, values.getOrDefault("upload", 0L)), Math.max(0, values.getOrDefault("download", 0L))); }
         catch (ArithmeticException overflow) { used = Long.MAX_VALUE; }
         long total = values.getOrDefault("total", 0L);
-        return new JSONObject().put("used", used).put("total", total > 0 ? total : JSONObject.NULL).put("remaining", total > 0 ? Math.max(0, total-used) : JSONObject.NULL).put("percent", total > 0 ? Math.min(100.0, used*100.0/total) : JSONObject.NULL);
+        JSONObject quota = new JSONObject().put("used", used).put("total", total > 0 ? total : JSONObject.NULL).put("remaining", total > 0 ? Math.max(0, total-used) : JSONObject.NULL).put("percent", total > 0 ? Math.min(100.0, used*100.0/total) : JSONObject.NULL);
+        long expiry = values.getOrDefault("expire", 0L);
+        if (BuildConfig.NATIVE_UI && expiry > 0 && expiry <= 253402300799L) {
+            quota.put("expire", expiry);
+        }
+        return quota;
     }
 }

@@ -4,9 +4,9 @@
 <p align="center">Precise routing. Thoughtful desktop design.</p>
 <p align="center"><a href="https://github.com/zheng0625/Clash-Studio/releases/tag/v1.5">Download for Windows / Linux / Android</a> · <a href="README.md">简体中文</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="LICENSE">GPL-3.0</a></p>
 
-**Clash Studio is a Windows / Linux Mihomo desktop client focused on visual subscription editing, reusable routing modules and precise routing, with a customizable desktop interface.**
+**Clash Studio is a Windows / Linux Mihomo desktop client focused on subscription management, reusable routing modules and precise routing.**
 
-It connects source subscriptions, personal edits, routing modules and runtime configuration. Organize nodes, groups and rules, then route domains, application processes and IP subnets through selected groups and exits.
+Import a subscription and route domains, processes and IP subnets through selected groups and exits.
 
 ![Clash Studio 0.5.17 overview using a demo configuration; public IP lookup disabled](docs/screenshots/overview.png)
 
@@ -48,20 +48,13 @@ These are observations at capture time. Test counts differ, so server counts are
 ## A considered desktop interface
 
 - Liquid Glass inspired layers, rounded cards and a floating Dock organize the workspace.
-- Light / dark themes, custom colors and full-window photo backgrounds, with cropping and previews.
-- Dedicated appearance dialogs and horizontally centered notifications above the Dock.
+- Desktop light and dark modes follow the system.
 - Immediate node feedback, coalesced rapid clicks and less repeated rendering. Select manual nodes before starting the main core.
 - Simplified Chinese / English, system language following, lazy page loading and parallel desktop / backend startup.
 
-![Appearance settings](docs/screenshots/appearance.png)
+## Subscription management
 
-## Edit subscriptions and keep your changes
-
-Built on [Clash Subscription Studio](https://github.com/zheng0625/clash-subscription-studio), the editor separates source configuration from persistent user edits. Import URL / YAML subscriptions, edit nodes, groups and rules, refresh while replaying edits, review conflicts, preview YAML, publish and restore history.
-
-The workflow is draft → preview → save and publish → apply to the core. Manual node choices are stored per subscription and restored on the next start. Automatic groups retain automatic routing.
-
-![Configuration workbench](docs/screenshots/configuration-workbench.png)
+Import a URL or YAML file. Refresh a local profile by choosing a replacement file. Manual node choices are stored per subscription and restored on the next start. Automatic groups retain automatic routing.
 
 ## Desktop features
 

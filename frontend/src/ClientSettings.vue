@@ -1,14 +1,15 @@
 <script setup lang="ts">
+import { inactive } from './desktopIdle'
 import { t, message, locale } from './i18n'
 
-import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
+import { defineAsyncComponent, computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import { Check, Copy, Download, Globe2, HardDrive, Loader2, Network, Save, Search, Square, Settings2 } from 'lucide-vue-next'
 import { api, isDesktop } from './api'
 import { saveClientSettings } from './client-settings'
-import AppearanceSettings from './AppearanceSettings.vue'
-import BackgroundSettings from './BackgroundSettings.vue'
 import SettingsDialog from './SettingsDialog.vue'
 import DesktopSettings from './DesktopSettings.vue'
+const AppearanceSettings=defineAsyncComponent(()=>import('./AppearanceSettings.vue'))
+const BackgroundSettings=defineAsyncComponent(()=>import('./BackgroundSettings.vue'))
 type DNSListKey='nameserver'|'fallback'|'bootstrap'|'proxy_nameserver'|'fake_ip_filter'
 type DNSOverride={enabled:boolean;mode:'fake-ip'|'redir-host'}&Record<DNSListKey,string[]>
 const dnsFields=computed<{key:DNSListKey;label:string;hint:string}[]>(()=>[{key:'nameserver',label:t("主 DNS"),hint:t("IP、IP:端口，或 https:// / tls:// / tcp:// / udp:// / quic:// 地址")},{key:'bootstrap',label:t("引导 DNS"),hint:t("填写纯 IPv4 / IPv6 地址，用于解析加密 DNS 服务的域名")},{key:'fallback',label:t("备用 DNS（可选）"),hint:t("留空不启用，非空时遵循 Mihomo 的默认 fallback 规则")},{key:'proxy_nameserver',label:t("节点域名 DNS（可选）"),hint:t("留空跟随主 DNS")},{key:'fake_ip_filter',label:t("Fake-IP 排除域名"),hint:t("例如 *.lan、*.local；这些域名返回真实地址")}])
@@ -30,7 +31,7 @@ watch(settingsQuery,value=>emit('viewQuery',value),{flush:'sync'})
 const settingGroups=computed(()=>[
  {id:'connection',label:t('连接与代理'),keywords:[t('代理端口'),t('接管方式'),'HTTP SOCKS TUN VPN proxy port']},
  {id:'network',label:t('DNS 与局域网'),keywords:[t('允许局域网连接'),t('代理认证'),t('IPv6 支持'),t('TUN 严格模式'),t('DNS 防泄漏'),t('国内直连增强'),'DNS LAN nameserver fallback strict route leak prevention CN domestic direct']},
- {id:'appearance',label:t('外观与语言'),keywords:[t('主题'),t('照片背景'),t('界面语言'),'theme background language']},
+ {id:'appearance',label:props.android?t('外观与语言'):t('界面语言'),keywords:props.android?[t('主题'),t('照片背景'),t('界面语言'),'theme background language']:['language']},
  ...(props.android||isDesktop?[{id:'behavior',label:t('应用行为'),keywords:[t('后台驻留'),t('开机自启'),t('权限'),'autostart resident permissions']}]:[]),
  {id:'core',label:t('内核与诊断'),keywords:[t('运行日志'),t('规则数据'),t('连接诊断'),'Mihomo GeoData logs diagnostics']},
 ])
@@ -51,22 +52,144 @@ async function load(){loading.value=true;try{const value=await api<Payload>('/ap
 async function save(){if(!form.value||saving.value)return;for(const field of dnsFields.value)form.value.dns_override[field.key]=dnsLines.value[field.key].split(/\r?\n/).map(v=>v.trim()).filter(Boolean);if(form.value.dns_override.enabled&&(!form.value.dns_override.nameserver.length||!form.value.dns_override.bootstrap.length)){emit('notice',t("开启 DNS 覆写时请填写主 DNS 和引导 DNS"),true);return}if(form.value.lan_auth&&(!/^[A-Za-z0-9_-]{1,64}$/.test(form.value.lan_username)||form.value.lan_password.length<8)){emit('notice',t("请填写有效用户名及至少 8 位密码"),true);return}saving.value=true;try{const {mixed_port,...changes}=form.value;adopt(await saveClientSettings<Payload>(changes));emit('changed',form.value!.mixed_port??props.port);emit('notice',props.running&&!props.android?t("设置已保存并应用到运行内核"):t("设置已保存，下次启动内核时生效"))}catch(e){emit('notice',(e as Error).message,true)}finally{saving.value=false}}
 async function update(){if(updating.value)return;updating.value=true;try{geo.value=await api<Geo>('/api/client/geodata/update','POST',{});emit('notice',t("GeoData 更新已开始；请保持程序运行"))}catch(e){emit('notice',(e as Error).message,true)}finally{updating.value=false}}
 async function cancel(){try{geo.value=await api<Geo>('/api/client/geodata/cancel','POST',{})}catch(e){emit('notice',(e as Error).message,true)}}
-async function poll(){if(polling||!geo.value?.busy||disposed)return;polling=true;try{const value=await api<Geo>('/api/client/geodata');if(!disposed){geo.value=value;if(!value.busy)emit('notice',value.message,value.phase==='error')}}catch{}finally{polling=false}}
+async function poll(){if(inactive()||polling||!geo.value?.busy||disposed)return;polling=true;try{const value=await api<Geo>('/api/client/geodata');if(!disposed){geo.value=value;if(!value.busy)emit('notice',value.message,value.phase==='error')}}catch{}finally{polling=false}}
 async function copy(value:string,key:string){try{await navigator.clipboard.writeText(value);copied.value=key;clearTimeout(copyTimer);copyTimer=setTimeout(()=>copied.value='',1500)}catch{emit('notice',t("复制失败，请手动选中复制"),true)}}
 function url(address:string){return `http://${address.includes(':')?'['+address+']':address}:${props.port}`}
 function date(value:string){return value?new Date(value).toLocaleString(locale.value,{hour12:false}):t("尚未安装")}
 watch(()=>props.port,value=>{if(form.value&&!dirty.value){form.value.mixed_port=value;savedForm.value=signature.value}})
-onMounted(()=>{tabletLayout.value=document.documentElement.dataset.mobileTier==='tablet';tierObserver=new MutationObserver(()=>{tabletLayout.value=document.documentElement.dataset.mobileTier==='tablet'});tierObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-mobile-tier']});void load().then(async()=>{await nextTick();emit('ready')});timer=setInterval(poll,1000)})
-onUnmounted(()=>{disposed=true;tierObserver?.disconnect();clearInterval(timer);clearTimeout(copyTimer)})
+onMounted(()=>{tabletLayout.value=document.documentElement.dataset.mobileTier==='tablet';tierObserver=new MutationObserver(()=>{tabletLayout.value=document.documentElement.dataset.mobileTier==='tablet'});tierObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-mobile-tier']});void load().then(async()=>{await nextTick();emit('ready')});syncGeoTimer();document.addEventListener('visibilitychange',syncGeoTimer);document.addEventListener('studio-visibility',syncGeoTimer)})
+function syncGeoTimer(){
+  clearInterval(timer)
+  if(!disposed&&!inactive()&&geo.value?.busy)timer=setInterval(poll,1000)
+}
+watch(()=>geo.value?.busy,syncGeoTimer)
+onUnmounted(()=>{disposed=true;document.removeEventListener('visibilitychange',syncGeoTimer);document.removeEventListener('studio-visibility',syncGeoTimer);tierObserver?.disconnect();clearInterval(timer);clearTimeout(copyTimer)})
+const prefGroups=computed(()=>[
+ ['proxy',t('代理接管'),'连接与代理 端口 混合端口 TUN 严格模式 Wintun 驱动 代理地址 管理员 权限 订阅 方案 HTTP SOCKS proxy port stack strict'],
+ ['lan',t('局域网'),'局域网连接 允许局域网连接 代理认证 地址 用户名 密码 LAN authentication'],
+ ['dns',t('DNS 与 IPv6'),'国内直连增强 覆写 引导 DNS 主 DNS 备用 DNS 节点域名 DNS 防泄漏 解析 支持 出站 Fake-IP nameserver fallback ipv6 AAAA'],
+ ['behavior',t('应用行为'),'开机自启 后台驻留 语言 显示 language startup autostart resident'],
+ ['core',t('内核与数据'),'连接诊断 规则数据 更新 版本 GeoData GeoIP GeoSite ASN Mihomo'],
+ ['logs',t('运行日志'),'日志 筛选 复制 清空 logs']
+].filter(g=>settingsQuery.value.trim().toLowerCase().split(/\s+/).every(q=>g.join(' ').toLowerCase().includes(q))))
+const visiblePref=(id:string)=>prefGroups.value.some(g=>g[0]===id)
+const activePref=ref('proxy')
+const prefArea=ref<HTMLElement>()
+let bottomTarget = ""
+function syncPref(){
+ const el=prefArea.value?.closest('.desk-content')
+ if(!el||!prefGroups.value.length)return
+ const top=el.getBoundingClientRect().top+56
+ const available=prefGroups.value.filter(([id])=>document.getElementById('pref-'+id)?.getClientRects().length)
+ const bottom=el.scrollTop>0&&el.scrollTop+el.clientHeight>=el.scrollHeight-2
+ if(!bottom)bottomTarget=""
+ if(bottom&&bottomTarget&&visiblePref(bottomTarget)){activePref.value=bottomTarget;return}
+ activePref.value=(bottom?available.at(-1):available.filter(([id])=>document.getElementById('pref-'+id)!.getBoundingClientRect().top<=top).at(-1))?.[0]||available[0]?.[0]||''
+}
+async function jumpPref(id:string){
+ if(!visiblePref(id)){settingsQuery.value='';await nextTick()}
+ document.getElementById('pref-'+id)?.scrollIntoView({block:'start'})
+ bottomTarget=id
+ syncPref()
+}
+function discardChanges(){
+ const baseline=JSON.parse(savedForm.value)
+ form.value=baseline.form;dnsLines.value=baseline.dns;showPassword.value=false
+}
+function searchKey(e:KeyboardEvent){
+ if(e.ctrlKey&&e.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]')){
+  e.preventDefault();document.getElementById('settings-query')?.focus()
+ }
+}
+let scroller:Element|null=null
+onMounted(()=>{
+ if(props.android)return
+ scroller=prefArea.value?.closest('.desk-content')||null
+ scroller?.addEventListener('scroll',syncPref,{passive:true})
+ document.addEventListener('keydown',searchKey)
+})
+onUnmounted(()=>{scroller?.removeEventListener('scroll',syncPref);document.removeEventListener('keydown',searchKey)})
+watch(settingsQuery,()=>{if(scroller){scroller.scrollTop=0;nextTick(syncPref)}})
+watch(()=>props.viewQuery,v=>{if(v!==undefined&&settingsQuery.value!==v)settingsQuery.value=v})
 </script>
 
 <template>
+<div v-if="!android" ref="prefArea" class="prefs17">
+  <Teleport to="#desktop-filter" defer>
+    <label class="find17"><Search :size="15"/><input id="settings-query" v-model="settingsQuery" :aria-label="t('查找设置')" type="search" :placeholder="t('查找设置')" @keydown.esc="settingsQuery=''"/></label>
+  </Teleport>
+  <nav v-if="prefGroups.length" class="pref-nav17" :aria-label="t('查找设置')">
+    <button v-for="[id,name] in prefGroups" :key="id" :aria-current="activePref===id?'location':undefined" @click="jumpPref(id)">{{name}}</button>
+  </nav>
+  <p v-else class="desk-card">{{t('没有匹配的设置')}} <button class="desk-text-btn" @click="settingsQuery=''">{{t('清除搜索')}}</button></p>
+  <div id="pref-proxy" v-show="visiblePref('proxy')"><slot name="proxy" :network="form" :saving="saving"/></div>
+  <div v-if="loading" role="status">{{t('读取客户端设置…')}}</div>
+  <div v-else-if="error" class="desk-alert error">{{message(error)}} <button @click="load">{{t('重试')}}</button></div>
+  <template v-if="form">
+    <section id="pref-lan" v-show="visiblePref('lan')" class="desk-card" :inert="saving">
+      <h2><Network :size="17"/>{{t('局域网')}}</h2>
+      <div class="setting-row"><div><strong>{{ t("允许局域网连接") }}</strong><small>{{ t("向同网段设备提供 HTTP / SOCKS 代理。") }}</small></div><div class="setting-row-actions"><button type="button" :class="['desk-switch',{on:form.allow_lan}]" role="switch" :aria-checked="form.allow_lan" :aria-label="t('允许局域网连接')" @click="form.allow_lan=!form.allow_lan"><span></span></button></div></div>
+      <template v-if="form.allow_lan">
+              <div class="setting-row"><div><strong>{{ t("启用代理认证") }}</strong><small>{{ form.lan_auth?t("局域网连接需要用户名与密码"):t("同网段设备可直接连接，无需用户名和密码") }}</small></div><button type="button" :class="['desk-switch',{on:form.lan_auth}]" role="switch" :aria-checked="form.lan_auth" :aria-label="t('启用代理认证')" @click="form.lan_auth=!form.lan_auth"><span></span></button></div>
+<template v-if="form.lan_auth"><div class="lan-auth-fields"><label class="desk-field">{{ t("代理用户名") }}<input v-model="form.lan_username" required pattern="[A-Za-z0-9_-]+" maxlength="64" autocomplete="off"/></label><label class="desk-field">{{ t("代理密码") }}<input v-model="form.lan_password" :type="showPassword?'text':'password'" required minlength="8" maxlength="128" autocomplete="new-password"/></label></div><div class="lan-password-actions"><label><input v-model="showPassword" type="checkbox"/>{{ t("显示密码") }}</label><button type="button" class="desk-text-btn" @click="copy(form.lan_password,'password')"><Check v-if="copied==='password'" :size="12"/><Copy v-else :size="12"/>{{ t("复制密码") }}</button></div><p class="small-explanation">{{ t("局域网设备需填写上述用户名、密码。本机回环连接免认证；控制接口仍只在本机开放。") }}</p></template>
+
+      <p class="small-explanation">{{ t("代理端口请在“连接与代理”中修改，本机与局域网共用。") }}</p>
+      <div class="lan-addresses"><strong>{{ t("本机局域网地址 · 当前端口 {0}", [props.port]) }}</strong><div v-for="address in addresses" :key="address"><code>{{ url(address) }}</code><button type="button" class="desk-icon-btn" :aria-label="t('复制 ')+address" @click="copy(url(address),address)"><Check v-if="copied===address" :size="13"/><Copy v-else :size="13"/></button></div><p v-if="!addresses.length">{{ t("未取得局域网地址，请检查网卡连接。") }}</p><small>{{ t("保存并启用后可连接；设备需位于允许的局域网范围，且系统防火墙允许该代理端口。") }}</small></div>
+      </template>
+      <p v-else class="pref-note">{{t('当前仅允许本机连接。开启共享后可设置代理认证。')}}</p>
+    </section>
+    <section id="pref-dns" v-show="visiblePref('dns')" class="desk-card" :inert="saving">
+      <h2><Globe2 :size="17"/>{{t('DNS 与 IPv6')}}</h2>
+      <div v-if="form.cn_direct_enhanced!==undefined" class="setting-row"><div><strong>{{ t("国内直连增强") }}</strong><small>{{ t("规则模式下，未被已有规则指定的中国大陆域名与 IP 在兜底前直连。保留订阅与手动规则，关闭即可恢复。") }}</small></div><div class="setting-row-actions"><button type="button" :class="['desk-switch',{on:form.cn_direct_enhanced}]" role="switch" :aria-checked="!!form.cn_direct_enhanced" :aria-label="t('国内直连增强')" @click="form.cn_direct_enhanced=!form.cn_direct_enhanced"><span></span></button></div></div>
+      <div class="setting-row"><div><strong>{{ t("DNS 防泄漏") }}</strong><small>{{ t("接管订阅和覆写 DNS：主解析经专用代理组使用境外加密 DNS，节点不可用时解析失败；节点域名和直连出口仍使用国内 DNS。仅保护内核处理的 DNS。") }}</small></div><div class="setting-row-actions"><button type="button" :class="['desk-switch',{on:form.dns_leak_prevention}]" role="switch" :aria-checked="form.dns_leak_prevention" :aria-label="t('DNS 防泄漏')" @click="form.dns_leak_prevention=!form.dns_leak_prevention"><span></span></button></div></div>
+      <div class="setting-row"><div><strong>{{ t("DNS 覆写") }}</strong><small>{{ form.dns_override.enabled?t("使用自定义 DNS 配置"):t("沿用订阅 DNS 配置") }}</small></div><div class="setting-row-actions"><button type="button" :class="['desk-switch',{on:form.dns_override.enabled}]" role="switch" :aria-checked="form.dns_override.enabled" :aria-label="t('DNS 覆写')" @click="form.dns_override.enabled=!form.dns_override.enabled"><span></span></button></div></div>
+      <div v-if="form.dns_override.enabled" class="pref-extra">
+              <label class="desk-field">{{ t("解析模式") }}<select v-model="form.dns_override.mode"><option value="fake-ip">{{ t("Fake-IP · 虚拟地址") }}</option><option value="redir-host">{{ t("Redir-Host · 真实地址") }}</option></select></label>
+      <div class="dns-fields"><label v-for="field in dnsFields.filter(f=>f.key!=='fake_ip_filter'||form!.dns_override.mode==='fake-ip')" :key="field.key" class="desk-field">{{ field.label }}<textarea v-model="dnsLines[field.key]" rows="3" spellcheck="false" :aria-label="field.label"/><small class="small-explanation">{{ field.hint }}</small></label></div>
+      <p class="small-explanation">{{ t("DNS IPv6 解析跟随 IPv6 开关。这里只控制内核解析，不开放额外 DNS 监听端口。") }}</p>
+      </div>
+      <h3>IPv6</h3>
+      <div class="setting-row"><strong>{{t('跟随订阅')}}</strong><button type="button" class="desk-switch" :class="{on:form.ipv6_auto}" role="switch" :aria-label="t('跟随订阅')" :aria-checked="!!form.ipv6_auto" @click="form.ipv6_auto?form.ipv6_auto=false:autoIpv6()"><span/></button></div>
+      <template v-if="!form.ipv6_auto">
+        <div class="setting-row"><div><strong>{{ t("IPv6 出站与 DNS AAAA") }}</strong><small>{{ t("沿用当前联动开关，保存后应用到主内核。") }}</small></div><button type="button" :class="['desk-switch',{on:form.ipv6}]" role="switch" :aria-checked="form.ipv6" :aria-label="t('IPv6 出站与 DNS AAAA')" @click="toggleIpv6"><span></span></button></div>
+        <dl class="ipv6-detail-list"><div><dt>{{ t("出站连接") }}</dt><dd>{{ form.ipv6?t("允许内核使用 IPv6"):t("禁止内核使用 IPv6") }}</dd></div><div><dt>{{ t("DNS AAAA 解析") }}</dt><dd>{{ form.ipv6?t("允许返回 IPv6 地址"):t("关闭 IPv6 地址解析") }}</dd></div><div><dt>{{ t("系统网卡") }}</dt><dd>{{ t("不变更系统 IPv6 属性") }}</dd></div></dl>
+      </template>
+      <h3 class="submenu-heading">{{ t("本机 IPv6 地址") }}</h3><div class="ipv6-address-list"><code v-for="address in addresses.filter(a=>a.includes(':'))" :key="address">{{ address }}</code><p v-if="!addresses.some(a=>a.includes(':'))" class="small-explanation">{{ t("未发现可用 IPv6 地址；请检查当前网络是否提供 IPv6。") }}</p></div>
+    </section>
+    <section id="pref-behavior" v-show="visiblePref('behavior')" class="desk-card">
+      <h2><Settings2 :size="17"/>{{t('应用行为')}}</h2><h3>{{t("修改后立即生效")}}</h3>
+      <DesktopSettings v-if="isDesktop" @notice="(text,err)=>emit('notice',text,err)"/>
+      <slot name="language"/>
+    </section>
+    <section id="pref-core" v-show="visiblePref('core')" class="desk-card core-settings-card">
+            <div class="section-head"><div><h2><HardDrive :size="17"/>{{ t("内核与数据") }}</h2></div></div><template v-if="props.coreAvailable!==false">
+      <div class="setting-row"><div><strong>Mihomo</strong><small>{{t('已安装内核')}}</small></div><code>{{message(version)}}</code></div>
+      </template>
+      <div class="setting-row"><div><strong>{{t("连接诊断")}}</strong><small>{{t('查看连接与运行事件')}}</small></div>
+       <button type="button" class="desk-btn" @click="emit('connections')">{{ t('查看连接') }}</button><button type="button" class="desk-btn" @click="jumpPref('logs')">{{ t('运行日志') }}</button>
+      </div>
+      <template v-if="props.coreAvailable!==false"><h3>{{t('规则数据')}}</h3>
+      <div class="geo-summary-row"><div class="geo-summary-copy"><strong>GeoData</strong><small>{{ t('数据库就绪：{0}/4', [geo?.files.filter(file=>file.installed).length||0]) }} · {{ ((geo?.files||[]).reduce((sum,file)=>sum+(file.installed?file.bytes:0),0)/1024/1024).toFixed(1) }} MB</small><small v-if="running">{{t('停止内核后可更新')}}</small></div><button type="button" class="desk-btn" :disabled="props.validation||updating||geo?.busy||props.running||saving" :title="props.running?t('请先停止主内核'):t('更新 GeoData')" @click="update"><Loader2 v-if="geo?.busy" class="rotate" :size="14"/><Download v-else :size="14"/>{{ t("更新") }}</button></div>
+      <div v-if="geo?.busy" class="geo-progress" role="status"><span>{{ geo.phase==='installing'?t("正在安装"):geo.file||t("准备下载") }} · {{ geo.completed }}/{{ geo.total }}</span><button class="desk-text-btn" :disabled="geo.phase==='installing'" @click="cancel">{{ t("取消更新") }}</button></div>
+      <p v-if="geo?.message" :class="['geo-message',{failed:geo.phase==='error'}]" role="status">{{ message(geo.message) }}</p></template>
+      <div v-for="file in geo?.files" :key="file.name" class="setting-row"><div><strong>{{file.name}}</strong><small>{{date(file.updated_at)}}</small></div><span>{{file.installed?(file.bytes/1048576).toFixed(1)+' MB':t('尚未安装')}}</span></div>
+    </section>
+    <Teleport to=".desk" defer>
+      <div v-if="dirty" class="settings-save-bar pref-save17" role="status"><span>{{t('有未保存的网络设置')}}</span>
+        <button class="desk-btn" :disabled="saving" @click="discardChanges">{{t('撤销')}}</button>
+        <button class="desk-btn primary" :disabled="validation||saving||geo?.busy" @click="save">{{saving?t('正在保存…'):running?t('保存并应用'):t('保存设置')}}</button>
+      </div>
+    </Teleport>
+  </template>
+  <section id="pref-logs" v-show="visiblePref('logs')"><slot name="logs"/></section>
+</div>
+<template v-else>
   <section class="settings-finder" :aria-label="t('查找设置')"><label class="desk-search"><Search :size="16"/><input v-model="settingsQuery" type="search" :aria-label="t('搜索设置')" :placeholder="t('搜索 DNS、端口、局域网…')"/></label><nav :aria-label="t('设置快速定位')"><button v-for="group in matchingGroups" :key="group.id" class="desk-btn" @click="locate(group.id)">{{ group.label }}</button><button v-if="settingsQuery" class="desk-text-btn" @click="settingsQuery=''">{{ t('清除搜索') }}</button></nav><div v-if="settingsQuery&&matches('network')" class="settings-search-shortcuts"><button class="desk-text-btn" :disabled="!form" @click="dnsDialog?.open()">{{ t('DNS 覆写设置') }}</button><button class="desk-text-btn" :disabled="!form" @click="lanDialog?.open()">{{ t('局域网详细设置') }}</button></div><p v-if="!matchingGroups.length" role="status">{{ t('没有匹配的设置，请尝试 DNS、端口或主题') }}</p></section>
-  <div :class="['settings-layout-grid',{'single-settings-column':!(matches('connection')||matches('appearance'))||!(matches('network')||matches('behavior')||matches('core'))}]"><div v-show="matches('connection')||matches('appearance')||(networkBeforeAppearance&&matches('network'))" class="settings-left-column"><div id="settings-connection" v-show="matches('connection')" class="proxy-settings-slot"><slot name="proxy"/></div>
+  <div :class="['settings-layout-grid',{'single-settings-column':!(matches('connection')||matches('appearance'))||!(matches('network')||matches('behavior')||matches('core'))}]"><div v-show="matches('connection')||matches('appearance')||(networkBeforeAppearance&&matches('network'))" class="settings-left-column"><div id="settings-connection" v-show="matches('connection')" class="proxy-settings-slot"><slot name="proxy" :network="form" :saving="saving"/></div>
   <div :id="networkTargetId" v-show="networkBeforeAppearance&&matches('network')" class="network-settings-target"/>
-  <div id="settings-appearance" v-show="matches('appearance')" class="appearance-entries"><h2 class="settings-group-title">{{ t('外观与语言') }}</h2><slot name="language"/>
-  <AppearanceSettings @notice="(message,error)=>emit('notice',message,error)"/>
-  <BackgroundSettings :android="props.android" @notice="(message,error)=>emit('notice',message,error)"/>
+  <div id="settings-appearance" v-show="matches('appearance')" class="appearance-entries"><h2 class="settings-group-title">{{ android?t('外观与语言'):t('界面语言') }}</h2><slot name="language"/>
+  <AppearanceSettings v-if="android" @notice="(message,error)=>emit('notice',message,error)"/>
+  <BackgroundSettings v-if="android" @notice="(message,error)=>emit('notice',message,error)"/>
   </div>
 </div><div v-show="(!networkBeforeAppearance&&matches('network'))||matches('behavior')||matches('core')" class="settings-right-column"><div class="clash-settings-slot">
   <Teleport :to="'#'+networkTargetId" :disabled="!networkBeforeAppearance" defer><div v-show="matches('network')" class="network-settings-stack">
@@ -127,4 +250,5 @@ onUnmounted(()=>{disposed=true;tierObserver?.disconnect();clearInterval(timer);c
 
     </template>
   <template #footer><div class="config-actions"><button type="button" class="desk-btn primary" :disabled="props.validation||saving||geo?.busy" @click="save"><Save :size="15"/>{{ saving?t("正在保存…"):props.running&&!props.android?t("保存并应用"):t("保存设置") }}</button></div></template></SettingsDialog>
+</template>
 </template>

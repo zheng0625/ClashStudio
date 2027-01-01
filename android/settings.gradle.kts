@@ -7,3 +7,4 @@ rootProject.name = "ClashStudioAndroid"
 include(":app")
 if (providers.gradleProperty("includeVpnProbe").orNull == "true") include(":vpn-probe")
 if (providers.gradleProperty("includeLifecycleProbe").orNull == "true") include(":lifecycle-probe")
+if (providers.gradleProperty("nativePreview").orNull == "true") include(":native-preview")

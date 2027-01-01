@@ -25,7 +25,8 @@ function setup(name,props,api,bindings,extra={}){
     matchMedia:()=>({matches:false}),
     onMounted:()=>{},onUnmounted:()=>{},defineProps:()=>props,defineEmits:()=>((...args)=>events.push(args)),
     api,ApiError:class ApiError extends Error{},t:s=>s,message:s=>s,locale:Vue.ref('zh-CN'),isDesktop:false,confirmDialog:async()=>true,...extra})
-  scope.run(()=>vm.runInContext(ts.transpileModule(source+'\nglobalThis.bindings={'+bindings+'};',{
+  const idle=fs.readFileSync(path.join(root,'desktopIdle.ts'),'utf8').replace('export function','function')
+  scope.run(()=>vm.runInContext(ts.transpileModule(idle+'\n'+source+'\nglobalThis.bindings={'+bindings+'};',{
     compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText,context,{filename:name}))
   return {...context.bindings,events,dispose:()=>scope.stop()}
 }
@@ -96,7 +97,7 @@ test('PSS view renders grouped PSS without RSS or private memory details',async(
   }finally{script.dispose()}
 })
 
-test('connection panel resume releases the paused deep copy',async()=>{
+test('connection panel resume releases the paused snapshot',async()=>{
   const connections=[connection('1'),connection('2'),connection('3')]
   const panel=setup('ConnectionPanel.vue',{connections,sampledAt:1,running:true,busy:false,active:true,configKey:'',appLabels:{}},async()=>{},'paused,frozen,togglePause,data')
   try{
@@ -104,10 +105,13 @@ test('connection panel resume releases the paused deep copy',async()=>{
     assert.equal(panel.paused.value,true)
     assert.equal(panel.frozen.value.length,3)
     assert.notEqual(panel.frozen.value,connections)
+    assert.equal(panel.frozen.value[0],connections[0])
+    assert.ok(panel.events.some(([key,value])=>key==='pause'&&value))
     panel.togglePause();await Vue.nextTick()
     assert.equal(panel.paused.value,false)
     assert.equal(panel.frozen.value.length,0)
     assert.equal(panel.data.value,connections)
+    assert.ok(panel.events.some(([key,value])=>key==='pause'&&!value))
   }finally{panel.dispose()}
 })
 
@@ -237,86 +241,6 @@ test('group fold preferences are isolated by profile and new groups stay folded'
   }finally{panel.dispose()}
 })
 
-function subscription(count=2000){
-  return {id:'a',title:'Large',revision:1,enabled:true,interval_minutes:60,
-    source:{proxies:Array.from({length:count},(_,i)=>({name:`node-${i}`,type:'ss',server:'example.invalid',port:443})),rules:[]},
-    source_yaml:'proxies: []\n',
-    edits:{proxy_renames:{},excluded_proxies:[],group_overrides:{},deleted_groups:[],new_groups:[],removed_rules:[],added_rules:[],rule_order:[],ai_routing:null},
-    preview:{errors:[],warnings:[],yaml:'x'.repeat(1000),config:{}}}
-}
-
-test('config editor reuses immutable snapshots and only copies the draft',async()=>{
-  const sub=subscription()
-  const editor=setup('ConfigEditor.vue',{subscription:sub,backendBase:'http://127.0.0.1'},async()=>{},'current,edits,preview,dirty',{composeEditorRules:rules=>rules})
-  try{
-    assert.equal(editor.current.value,sub)
-    assert.equal(editor.preview.value,sub.preview)
-    assert.notEqual(editor.edits.value,sub.edits)
-    assert.equal(editor.dirty.value,false)
-    editor.edits.value.proxy_renames['node-0']='renamed';await Vue.nextTick()
-    assert.equal(editor.dirty.value,true)
-    delete editor.edits.value.proxy_renames['node-0'];await Vue.nextTick()
-    assert.equal(editor.dirty.value,false)
-  }finally{editor.dispose()}
-})
-
-test('config editor keeps one preview request in flight and runs the latest pending check',async()=>{
-  const sub=subscription(5),calls=[]
-  let release
-  const api=async()=>{
-    calls.push(1)
-    if(calls.length===1)await new Promise(resolve=>release=resolve)
-    return clone(sub.preview)
-  }
-  const editor=setup('ConfigEditor.vue',{subscription:sub,backendBase:'http://127.0.0.1'},api,'checkDraft,checking,edits',
-    {composeEditorRules:rules=>rules,setTimeout:(fn)=>{if(typeof fn==='function')queueMicrotask(fn);return 1}})
-  try{
-    editor.edits.value.proxy_renames['node-0']='renamed';await Vue.nextTick()
-    const first=editor.checkDraft()
-    await tick()
-    assert.equal(calls.length,1)
-    const second=editor.checkDraft()
-    await tick()
-    assert.equal(calls.length,1)
-    release()
-    await first;await second;await tick()
-    assert.equal(calls.length,2)
-  }finally{editor.dispose()}
-})
-
-test('config editor stops preview scheduling after unmount',async()=>{
-  const sub=subscription(5),calls=[],timers=[],pending=[],unmounts=[]
-  let release
-  const api=async()=>{
-    calls.push(1)
-    if(calls.length===1)await new Promise(resolve=>release=resolve)
-    return clone(sub.preview)
-  }
-  const runTimers=()=>{
-    for(const fn of timers.splice(0)){
-      const result=fn()
-      if(result&&typeof result.then==='function')pending.push(result)
-    }
-  }
-  const editor=setup('ConfigEditor.vue',{subscription:sub,backendBase:'http://127.0.0.1'},api,'edits,checkDraft',
-    {composeEditorRules:rules=>rules,onUnmounted:fn=>unmounts.push(fn),
-     setTimeout:(fn)=>{if(typeof fn==='function')timers.push(fn);return timers.length},clearTimeout:()=>{}})
-  try{
-    editor.edits.value.proxy_renames['node-0']='renamed';await Vue.nextTick()
-    runTimers()
-    await tick()
-    assert.equal(calls.length,1)
-    editor.checkDraft()
-    for(const fn of unmounts)fn()
-    release()
-    await Promise.all(pending);await tick()
-    runTimers()
-    assert.equal(calls.length,1)
-    assert.equal(timers.length,0)
-  }finally{editor.dispose()}
-})
-
-
 test('network dashboard keeps chart history only on the overview page',async()=>{
   const run=async(active)=>{
     let now=0,upload=100
@@ -379,7 +303,7 @@ test('all strategy groups render the final latency of shared nodes',async()=>{
   const panel=setup('ProxyPanel.vue',props,async(path,method,body)=>{
     assert.equal(path,'/api/client/runtime/delay')
     return new Promise(resolve=>pending.set(body.name,resolve))
-  },'props,emit,visibleGroups,compactView,isCollapsed,fold,leaves,groupPage,groupLimit,groupPageCount,groupPageIndex,moveGroupPage,isNode,results,color,label,testing,inFlight,foldAll,testAll,t')
+  },'props,emit,tabs,signal,region,visibleGroups,compactView,isCollapsed,fold,leaves,groupPage,groupLimit,groupPageCount,groupPageIndex,moveGroupPage,isNode,results,color,label,testing,inFlight,foldAll,testAll,t')
   const {descriptor}=parse(fs.readFileSync(path.join(root,'ProxyPanel.vue'),'utf8'))
   const groupTemplate=descriptor.template.content.match(/<section v-for="\{group,names\} in visibleGroups"[\s\S]*?<\/section>/)[0]
   const element=(tag,text='')=>({tag,text,children:[],props:{},parent:null})
@@ -397,7 +321,7 @@ test('all strategy groups render the final latency of shared nodes',async()=>{
   assert.deepEqual(compiled.errors,[])
   const exports={}
   vm.runInNewContext(ts.transpileModule(compiled.code,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,{exports,require})
-  const app=renderer.createApp({components:{ChevronDown:icon,Activity:icon,Loader2:icon,Check:icon,Gauge:icon},
+  const app=renderer.createApp({components:{Globe2:icon,ChevronDown:icon,Activity:icon,Loader2:icon,Check:icon,Gauge:icon},
     setup:()=>panel,render:exports.render})
   function find(node,className){
     return [...(String(node.props.class||'').split(/\s+/).includes(className)?[node]:[]),...node.children.flatMap(child=>find(child,className))]
@@ -416,4 +340,109 @@ test('all strategy groups render the final latency of shared nodes',async()=>{
     assert.equal(panel.testing.value,false)
     assert.deepEqual(labels(),Array.from({length:3},()=>['25 ms','26 ms','27 ms','28 ms']))
   }finally{app.unmount();panel.dispose()}
+})
+
+test('initial runtime and proxy configuration produce one valid egress lookup',async()=>{
+  const props=Vue.reactive({runtimeReady:false,running:false,active:true,configKey:''})
+  const calls=[]
+  const view=setup('NetworkDashboard.vue',props,async path=>{
+    if(path.includes('/network/ip'))calls.push(path)
+    return {ip:'192.0.2.24'}
+  },'lookup,ipError')
+  try {
+    Object.assign(props,{runtimeReady:true,running:true,configKey:'first'})
+    await tick()
+    assert.equal(calls.length,1)
+    assert.match(calls[0],/route=proxy/)
+    assert.equal(view.lookup.value?.ip,'192.0.2.24')
+    props.configKey='second'
+    await tick()
+    assert.equal(view.lookup.value,null)
+    assert.ok(view.ipError.value)
+  } finally {view.dispose()}
+})
+
+test('memory summary slows while collapsed and reports partial readings even at unchanged byte counts',async()=>{
+  const props=Vue.reactive({collapsed:true})
+  let status='ok'
+  const delays=[]
+  const panel=setup('ResourceMemory.vue',props,async()=>({
+    ram_method:'private_working_set_sum',private_working_set_total_bytes:1048576,private_working_set_status:status
+  }),'read',{setTimeout:(_,ms)=>{delays.push(ms);return 1}})
+  try{
+    await panel.read();await Vue.nextTick()
+    assert.equal(delays.at(-1),15000)
+    assert.equal(panel.events.at(-1)[1],'1.0 MiB')
+    status='partial'
+    props.collapsed=false;await tick()
+    assert.equal(delays.at(-1),5000)
+    assert.equal(panel.events.at(-1)[1],'≈ 1.0 MiB')
+    status='unavailable'
+    await panel.read();await Vue.nextTick()
+    assert.equal(panel.events.at(-1)[1],'—')
+  }finally{panel.dispose()}
+})
+
+test('desktop dashboard defers traffic and egress while off page, then reads once',async()=>{
+  const props=Vue.reactive({desktopLayout:true,active:false,runtimeReady:true,running:true,configKey:'session'})
+  const calls=[],delays=[]
+  const view=setup('NetworkDashboard.vue',props,async path=>{
+    calls.push(path)
+    return path.includes('/network/ip')?{ip:'192.0.2.2'}:{running:true,upload:1,download:1}
+  },'sample,detect,schedule',{setTimeout:(_,ms)=>{delays.push(ms);return 1}})
+  try{
+    await view.sample();await view.detect();view.schedule()
+    assert.deepEqual(calls,[]);assert.deepEqual(delays,[])
+    props.active=true;await tick()
+    assert.equal(calls.length,2)
+    assert.equal(delays.length,1)
+    props.active=false;await tick()
+    assert.equal(delays.length,1)
+  }finally{view.dispose()}
+})
+
+test('native idle signal stops memory reads even before document.hidden changes',async()=>{
+  let reads=0
+  const panel=setup('ResourceMemory.vue',{},async()=>{reads++;return {}},
+    'read,resume,wake:()=>{globalThis.__studioIdle=false}',{__studioIdle:true})
+  try{
+    await panel.read();panel.resume()
+    assert.equal(reads,0)
+    panel.wake();panel.resume();await tick()
+    assert.equal(reads,1)
+  }finally{panel.dispose()}
+})
+
+test('delay cache is written only when changed, and stale nodes are pruned',async()=>{
+  const props=Vue.reactive(proxyProps(proxyFixture(1,4)))
+  const writes=[]
+  const panel=setup('ProxyPanel.vue',props,async()=>({status:'ok',delay_ms:1}),
+    'testAll,persistResults,results',{localStorage:{getItem:()=>null,setItem:(key,value)=>writes.push(JSON.parse(value))}})
+  try{
+    await panel.testAll();panel.persistResults();panel.persistResults()
+    assert.equal(writes.length,1)
+    assert.equal(Object.keys(writes[0]).length,4)
+    props.proxies={};await tick()
+    assert.equal(Object.keys(panel.results.value).length,4)
+    props.proxies=proxyFixture(1,2);await tick();panel.persistResults()
+    assert.equal(Object.keys(writes.at(-1)).length,2)
+  }finally{panel.dispose()}
+})
+
+test('dashboard observation start survives controller recreation only in the same host and core',()=>{
+  const cache=new Map()
+  let now=100
+  function observe(host,session){
+    const view=setup('NetworkDashboard.vue',{desktopLayout:true},async()=>{},'firstObservation',{
+      Date:{now:()=>now},__studioSession:host,
+      localStorage:{getItem:k=>cache.get(k),setItem:(k,v)=>cache.set(k,v)}
+    })
+    try{return view.firstObservation(session)}finally{view.dispose()}
+  }
+  assert.equal(observe('host1','core1'),100)
+  now=250
+  assert.equal(observe('host1','core1'),100)
+  assert.equal(observe('host1','core2'),250)
+  now=300
+  assert.equal(observe('host2','core2'),300)
 })

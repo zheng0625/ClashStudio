@@ -9,7 +9,7 @@ const initial = (): Project => ({ version: 1, rules: [], custom: '', width: 1280
 function valid(value: any): value is Project { return value?.version === 1 && Array.isArray(value.rules) && value.rules.length < 5000 && value.rules.every((r: any) => typeof r.selector === 'string' && typeof r.label === 'string' && typeof r.page === 'string' && r.styles && Object.entries(r.styles).every(([k, v]) => /^[a-z-]+$/.test(k) && typeof v === 'string' && !/[{}]/.test(v))) && typeof value.custom === 'string' && Number.isFinite(value.width) && value.width >= 360 && value.width <= 2560 && Number.isFinite(value.height) && value.height >= 480 && value.height <= 1800 }
 function restore() { try { const p = JSON.parse(localStorage.getItem(storageKey) || 'null'); return valid(p) ? p : initial() } catch { return initial() } }
 const project = ref<Project>(restore()), frame = ref<HTMLIFrameElement>(), selected = ref(''), mode = ref('select'), page = ref('概览'), zoom = ref(.75), tab = ref('design'), ready = ref(false), status = ref('本地自动保存'), layers = ref<{selector: string; label: string; depth: number}[]>([]), values = ref<Record<string, string>>({}), box = ref({ x: 0, y: 0, w: 0, h: 0, visible: false }), search = ref(''), showLeft = ref(true)
-const pages = ['概览', '订阅', '模块分流', '代理', '连接', '配置工作台', '设置与日志']
+const pages = ['概览', '订阅', '模块分流', '代理', '连接', '设置与日志']
 const properties = [
   { title: '位置与尺寸', fields: [['left','左偏移'],['top','上偏移'],['width','宽度'],['height','高度'],['min-height','最小高度'],['max-width','最大宽度']] },
   { title: '布局', fields: [['display','显示方式'],['grid-template-columns','网格列'],['flex-direction','排列方向'],['justify-content','主轴对齐'],['align-items','交叉对齐'],['gap','间距'],['order','排列序号']] },
@@ -34,7 +34,7 @@ function selector(el: Element): string {
   }
   return '#app > ' + parts.join(' > ')
 }
-function cssText() { return '/* Clash Studio UI 工坊 · 在现有样式之后加载 */\n' + project.value.rules.map(r => `/* ${r.page} · ${r.label.replace(/\*\//g, '')} */\nbody:has(.desk[data-ui-page="${['home','subscriptions','modules','proxies','connections','studio','settings'][pages.indexOf(r.page)] || 'home'}"]) ${r.selector} {\n${Object.entries(r.styles).map(([k,v]) => `  ${k}: ${v} !important;`).join('\n')}\n}`).join('\n\n') + '\n\n' + project.value.custom }
+function cssText() { return '/* Clash Studio UI 工坊 · 在现有样式之后加载 */\n' + project.value.rules.map(r => `/* ${r.page} · ${r.label.replace(/\*\//g, '')} */\nbody:has(.desk[data-ui-page="${['home','subscriptions','modules','proxies','connections','settings'][pages.indexOf(r.page)] || 'home'}"]) ${r.selector} {\n${Object.entries(r.styles).map(([k,v]) => `  ${k}: ${v} !important;`).join('\n')}\n}`).join('\n\n') + '\n\n' + project.value.custom }
 function apply() {
   const d = doc(); if (!d) return
   let style = d.getElementById('ui-workshop-styles') as HTMLStyleElement | null

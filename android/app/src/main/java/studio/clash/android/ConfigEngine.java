@@ -29,7 +29,12 @@ final class ConfigEngine {
         options.setMaxAliasesForCollections(25);
         options.setNestingDepthLimit(40);
         options.setCodePointLimit(MAX_BYTES);
-        return new Yaml(new SafeConstructor(options));
+        try {
+            return new Yaml(new SafeConstructor(options));
+        } catch (LinkageError failure) {
+            // Includes first-use ExceptionInInitializerError and subsequent NoClassDefFoundError.
+            throw new IllegalStateException("YAML 解析器初始化失败，请检查应用版本", failure);
+        }
     }
     static JSONObject parse(String text) throws Exception {
         if (text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_BYTES) throw new IllegalArgumentException("配置文件不能超过 8 MB");
